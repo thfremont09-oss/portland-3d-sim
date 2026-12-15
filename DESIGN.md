@@ -1,0 +1,30 @@
+# Portland Twin: design
+
+The city is the interface. Panels are quiet, solid and small; the model fills the screen.
+
+**Idea:** a harbor chart that stands up. NOAA charts print land in buff, shallow water in pale blue and every annotation in magenta. Here magenta means one thing only: something the user selected or changed.
+
+Not based on UXKIN examples (that library wasn't connected).
+
+## Color
+| Token | Light | Dark | Role |
+|---|---|---|---|
+| panel | #ffffff | #10262c | Panels |
+| ink | #12282e | #e9f1f1 | Text |
+| soft | #4d6369 | #a3b8bb | Secondary text, 4.5:1 or better |
+| line | #d5dfe0 | #2a444b | Dividers |
+| wash | #eef3f2 | #18343b | Input and control fills |
+| harbor | #0b5563 | #7cc6d2 | Buttons, links, focus |
+| chart magenta | #b5157a | #ff7cc4 | Selected or changed, nothing else |
+
+Congestion: #3f9e86, #d9b92f, #dd7a2e, #ab2038. Change: teal for less traffic, magenta for more.
+Zoning follows planning convention: homes yellow to brown, business red, industry purple, parks green, waterfront blue.
+
+## Type
+Overpass (drawn from US highway signs). 20/700 title, 17/700 panel heading, 15 body, 13 notes. Tabular numerals. Sentence case.
+
+## Shape
+4px spacing steps. Panels 10px radius, controls 6px. One soft shadow on panels. Icons are 1.75px strokes.
+
+## Words
+Every number says where it came from: Measured, State estimate, Our estimate, or Typical pattern. Moving cars are always called a model.

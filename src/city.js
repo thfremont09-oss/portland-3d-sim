@@ -1,0 +1,144 @@
+// Turns the data files into meshes. Units are metres; x = east, y = up, z = south. Files store decimetres.
+import * as THREE from 'three';
+
+export const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const dm = v => v / 10;
+export const pts = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push([r[i] / 10, r[i + 1] / 10]); return o; };
+export const inRing = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+export const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+export function makeTerrain(city) {
+  const [x0, z0, W, H] = city.meta.frame, [nx, nz, cell] = city.meta.grid, g = new Int16Array(bytes(city.terrain).buffer);
+  const h = (x, z) => {
+    const u = Math.min(nx - 1.001, Math.max(0, (x - x0) / cell)), v = Math.min(nz - 1.001, Math.max(0, (z - z0) / cell));
+    const i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * nx + i, p = g[k], q = g[k + 1], r = g[k + nx], s = g[k + nx + 1];
+    return (a + b <= 1 ? p + (q - p) * a + (r - p) * b : s + (r - s) * (1 - a) + (q - s) * (1 - b)) / 10;   // same split as the mesh
+  };
+  const pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2), idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) { pos.set([x0 + i * cell, g[k] / 10, z0 + j * cell], k * 3); uv.set([i * cell / W, 1 - j * cell / H], k * 2); }
+  let n = 0; for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i; idx.set([a, a + nx, a + 1, a + 1, a + nx, a + nx + 1], n); n += 6; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
+  return { geo, h, x0, z0, W, H };
+}
+
+// ---------- ground picture: lots, parks, soft contact shadows. Water is left transparent.
+export function makeGround(city, parcels, T, size) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), sx = size / T.W, sz = size / T.H;
+  const path = r => { x.moveTo((dm(r[0]) - T.x0) * sx, (dm(r[1]) - T.z0) * sz); for (let i = 2; i < r.length; i += 2) x.lineTo((dm(r[i]) - T.x0) * sx, (dm(r[i + 1]) - T.z0) * sz); x.closePath(); };
+  const fill = (rings, col) => { x.fillStyle = col; x.beginPath(); rings.forEach(path); x.fill('evenodd'); };
+  const draw = lotColor => {
+    x.globalCompositeOperation = 'source-over'; x.fillStyle = '#e8dcb4'; x.fillRect(0, 0, size, size);
+    fill(city.pen, lotColor ? '#dcdcd4' : '#c6c7b8');
+    parcels.forEach((p, i) => fill(p[0], lotColor ? lotColor(p, i) : groundTone(p)));
+    if (!lotColor) city.parks.forEach(r => fill(r, '#86aa60'));
+    x.lineWidth = Math.max(.6, .5 * sx); x.strokeStyle = lotColor ? 'rgba(255,255,255,.75)' : 'rgba(60,60,45,.14)'; x.beginPath(); parcels.forEach(p => p[0].forEach(path)); x.stroke();
+    x.save(); x.shadowColor = 'rgba(20,24,28,.5)'; x.shadowBlur = 4.5 * sx; x.fillStyle = 'rgba(40,42,44,.55)'; x.beginPath(); city.buildings.forEach(b => path(b[0][0])); x.fill(); x.restore();
+    x.globalCompositeOperation = 'destination-out'; city.ocean.forEach(r => fill(r, '#000')); x.globalCompositeOperation = 'source-over';
+  };
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  return { tex, draw: f => { draw(f); tex.needsUpdate = true; } };
+}
+function groundTone(p) {
+  const u = p[3]; if (/PARKING/.test(u)) return '#a3a7a6'; if (/FAMILY|ROOMING|BED/.test(u)) return '#a3b580'; if (/VACANT|LAND BANK/.test(u)) return '#a5aa7b';
+  if (/CONDO/.test(u)) return '#b4b99a'; return '#c8c5b7';
+}
+
+export function waterMask(city, T) {           // is this point over water?
+  const n = 1024, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d', { willReadFrequently: true });
+  x.beginPath(); for (const rings of city.ocean) for (const r of rings) { for (let i = 0; i < r.length; i += 2) x[i ? 'lineTo' : 'moveTo']((dm(r[i]) - T.x0) / T.W * n, (dm(r[i + 1]) - T.z0) / T.H * n); x.closePath(); } x.fill('evenodd');
+  const d = x.getImageData(0, 0, n, n).data; return (px, pz) => { const i = (px - T.x0) / T.W * n | 0, j = (pz - T.z0) / T.H * n | 0; return i < 0 || j < 0 || i >= n || j >= n || d[(j * n + i) * 4 + 3] > 127; };
+}
+
+// ---------- a small growable mesh writer
+export class Mesh3 {
+  constructor() { this.p = []; this.n = []; this.c = []; this.w = []; this.i = []; }
+  v(x, y, z, nx, ny, nz, col, w) { this.p.push(x, y, z); this.n.push(nx, ny, nz); this.c.push(col[0], col[1], col[2]); if (w) this.w.push(w[0], w[1], w[2], w[3]); return this.p.length / 3 - 1; }
+  tri(a, b, c) { this.i.push(a, b, c); }
+  get count() { return this.p.length / 3; }
+  build(extra) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.c.map(v => Math.round(v * 255))), 3, true)); if (extra) g.setAttribute('wall', new THREE.Float32BufferAttribute(this.w, 4));
+    g.setIndex(this.i); return g;
+  }
+}
+const rgb = h => { const n = parseInt(h.slice(1), 16), f = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return [f(n >> 16), f(n >> 8 & 255), f(n & 255)]; };
+export { rgb };
+
+const HOUSE = ['#f2efe6', '#e6e3d8', '#cdd4d3', '#b9c4c6', '#8fa3a8', '#d9cba6', '#b7c0a4', '#a9b7ad', '#c9b59b', '#d8d2c6', '#9aa3a1', '#7f8f99', '#c48a72', '#e9dfc7'].map(rgb);
+const BRICK = ['#9c5a47', '#a7634e', '#8d4f40', '#b0705a', '#96604e', '#a3715f', '#7f4a3d'].map(rgb), STONE = ['#c9c2b2', '#b9b5aa', '#d6d0c2', '#a9a89f', '#bfae98', '#cfcac0'].map(rgb), SHED = ['#b5b8b5', '#9fa7a8', '#c5c3ba', '#8c979a'].map(rgb);
+const SHINGLE = ['#5b5f62', '#4d5255', '#6a6662', '#73695f', '#55606a'].map(rgb), TAR = ['#aaa9a3', '#bdbbb3', '#989a98', '#cbc8be'].map(rgb);
+const pick = (a, r) => a[Math.min(a.length - 1, r * a.length | 0)];
+
+export function makeBuildings(city, parcels, T) {
+  const m = new Mesh3(), B = [], fam = /FAMILY|BED|ROOMING/;
+  city.buildings.forEach((b, bi) => {
+    const [rings, pi, lo, hi, hd, method, floors, gab, tower] = b, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(hd), y0 = dm(lo) - .8, mid = dm(lo + hi) / 2, start = m.count;
+    const outer = pts(rings[0]), house = fam.test(use) || (/CONDOMINIUMS/.test(use) && h < 13), core = p && (/^B-3|IS-FBC|WCZ|B-5/.test(p[10]) || p[12]);
+    let col = house ? (use && /THREE|FOUR|5 TO|11 TO|21/.test(use) && r2 < .28 || (p && p[12] && r2 < .45) ? pick(BRICK, r1) : pick(HOUSE, r1)) : /WAREHOUSE|MANUF|AUXIL|TRANSPORT|WHOLES/.test(use) ? pick(SHED, r1) : core && h < 24 && r2 < .72 ? pick(BRICK, r1) : pick(STONE, r1);
+    const roofCol = gab ? pick(SHINGLE, r2) : pick(TAR, r2), kind = h < 4 ? 0 : house ? 1 : /RETAIL|MULTI-USE|HOTEL|COMMERCIAL CONDOS|OFFICE/.test(use) ? 3 : 2;
+    const walls = (ring, top, flip) => {
+      let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], q = ring[(i + 1) % ring.length]; area += a[0] * q[1] - q[0] * a[1]; }
+      const rs = (area > 0) !== !!flip ? ring : ring.slice().reverse();
+      for (let i = 0; i < rs.length; i++) {
+        const a = rs[i], q = rs[(i + 1) % rs.length], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < .05) continue;
+        const nx = dz / L, nz = -dx / L, w = (u, y) => [u, y - mid, L, kind + r1 * .9];
+        const A = m.v(a[0], y0, a[1], nx, 0, nz, col, w(0, y0)), B_ = m.v(q[0], y0, q[1], nx, 0, nz, col, w(L, y0)), C = m.v(q[0], top, q[1], nx, 0, nz, col, w(L, top)), D = m.v(a[0], top, a[1], nx, 0, nz, col, w(0, top));
+        m.tri(A, D, C); m.tri(A, C, B_);
+      }
+    };
+    const NO = [0, 0, -1, 0]; let top = mid + h;
+    if (gab) {
+      const R = pts(gab), hw = Math.hypot(R[2][0] - R[1][0], R[2][1] - R[1][1]) / 2, rise = Math.min(3.4, hw * .85), eave = top - rise * .75; walls(R, eave); top = eave + rise;
+      const ux = (R[1][0] - R[0][0]), uz = (R[1][1] - R[0][1]), ul = Math.hypot(ux, uz), ex = ux / ul * .35, ez = uz / ul * .35, vx = (R[2][0] - R[1][0]) / (2 * hw) * .35, vz = (R[2][1] - R[1][1]) / (2 * hw) * .35;
+      const P = [[R[0][0] - ex - vx, R[0][1] - ez - vz], [R[1][0] + ex - vx, R[1][1] + ez - vz], [R[2][0] + ex + vx, R[2][1] + ez + vz], [R[3][0] - ex + vx, R[3][1] - ez + vz]], g0 = [(P[0][0] + P[3][0]) / 2, (P[0][1] + P[3][1]) / 2], g1 = [(P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2], e = eave - .18;
+      const slope = (a, b, c, d) => { const A = new THREE.Vector3(a[0], e, a[1]), q = new THREE.Vector3(b[0], e, b[1]), C = new THREE.Vector3(c[0], top, c[1]), n = q.clone().sub(A).cross(C.clone().sub(A)).normalize(); const s = n.y < 0 ? -1 : 1; n.multiplyScalar(s); const i = [[a, e], [b, e], [c, top], [d, top]].map(([k, y]) => m.v(k[0], y, k[1], n.x, n.y, n.z, roofCol, NO)); s > 0 ? (m.tri(i[0], i[1], i[2]), m.tri(i[0], i[2], i[3])) : (m.tri(i[0], i[2], i[1]), m.tri(i[0], i[3], i[2])); };
+      slope(P[0], P[1], g1, g0); slope(P[3], P[2], g1, g0);
+      for (const [a, b, sgn] of [[R[0], R[3], -1], [R[1], R[2], 1]]) { const n = [ux / ul * sgn, 0, uz / ul * sgn], c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], i = [m.v(a[0], eave, a[1], ...n, col, NO), m.v(b[0], eave, b[1], ...n, col, NO), m.v(c[0], top - .1, c[1], ...n, col, NO)]; m.tri(...i); m.tri(i[0], i[2], i[1]); }
+      if (r2 > .45) box(m, g0[0] * .72 + g1[0] * .28, top - 1, g0[1] * .72 + g1[1] * .28, .8, 1.9, .8, BRICK[2], NO);
+    } else {
+      const holes = rings.slice(1).map(pts); walls(outer, top); holes.forEach(r => walls(r, top, true));
+      const V = r => r.map(p => new THREE.Vector2(p[0], p[1])), f = THREE.ShapeUtils.triangulateShape(V(outer), holes.map(V)), all = outer.concat(...holes), base = m.count; all.forEach(p => m.v(p[0], top, p[1], 0, 1, 0, roofCol, NO));
+      f.forEach(([a, b, c]) => { const A = all[a], Q = all[b], C = all[c]; (Q[0] - A[0]) * (C[1] - A[1]) - (Q[1] - A[1]) * (C[0] - A[0]) > 0 ? m.tri(base + a, base + c, base + b) : m.tri(base + a, base + b, base + c); });
+      if (!house && h > 9) { const cx = outer.reduce((s, p) => s + p[0], 0) / outer.length, cz = outer.reduce((s, p) => s + p[1], 0) / outer.length; let L = 0, an = 0; outer.forEach((a, i) => { const q = outer[(i + 1) % outer.length], l = Math.hypot(q[0] - a[0], q[1] - a[1]); if (l > L) { L = l; an = Math.atan2(q[1] - a[1], q[0] - a[0]); } }); if (inRing(outer, cx, cz)) box(m, cx, top, cz, 5 + r1 * 4, 2.4, 4 + r2 * 3, TAR[3], NO, an); }
+    }
+    if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, STONE[2], NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
+    const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
+    B.push({ i: bi, p: pi, ring: outer, top, base: mid, h: tower ? dm(tower) : h, method, floors, start, end: m.count, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+  });
+  const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
+}
+function box(m, x, y, z, w, h, d, c, e, an = 0) {
+  const C = Math.cos(an), S = Math.sin(an), X = [x - w / 2, x + w / 2], Z = [z - d / 2, z + d / 2], f = (n, q) => { const i = q.map(p => { const a = p[0] - x, b = p[2] - z; return m.v(x + a * C - b * S, p[1], z + a * S + b * C, n[0] * C - n[2] * S, n[1], n[0] * S + n[2] * C, c, e); }); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); };
+  f([0, 1, 0], [[X[0], y + h, Z[0]], [X[0], y + h, Z[1]], [X[1], y + h, Z[1]], [X[1], y + h, Z[0]]]); f([1, 0, 0], [[X[1], y, Z[1]], [X[1], y, Z[0]], [X[1], y + h, Z[0]], [X[1], y + h, Z[1]]]); f([-1, 0, 0], [[X[0], y, Z[0]], [X[0], y, Z[1]], [X[0], y + h, Z[1]], [X[0], y + h, Z[0]]]);
+  f([0, 0, 1], [[X[0], y, Z[1]], [X[1], y, Z[1]], [X[1], y + h, Z[1]], [X[0], y + h, Z[1]]]); f([0, 0, -1], [[X[1], y, Z[0]], [X[0], y, Z[0]], [X[0], y + h, Z[0]], [X[1], y + h, Z[0]]]);
+}
+function cone(m, x, y, z, r, h, c, e) { for (let i = 0; i < 8; i++) { const a = i / 8 * 6.2832, b = (i + 1) / 8 * 6.2832, k = (a + b) / 2, n = [Math.cos(k) * .95, .3, Math.sin(k) * .95]; m.tri(m.v(x + Math.cos(a) * r, y, z + Math.sin(a) * r, ...n, c, e), m.v(x, y + h, z, ...n, c, e), m.v(x + Math.cos(b) * r, y, z + Math.sin(b) * r, ...n, c, e)); } }
+
+// ---------- streets: ribbons draped on the terrain, with decks over water
+export function makeStreets(net, T, wet) {
+  const ny = net.nodes.map(([a, b]) => wet(dm(a), dm(b)) ? Math.max(9, T.h(dm(a), dm(b))) : T.h(dm(a), dm(b)));
+  net.edges.forEach(e => {
+    const raw = pts(e.p), P = []; for (let i = 0; i < raw.length - 1; i++) { const a = raw[i], b = raw[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6)); for (let k = 0; k < n; k++) P.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } P.push(raw[raw.length - 1]);
+    const S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const len = S[S.length - 1] || 1;
+    const over = P.some(p => wet(p[0], p[1])); e.y = P.map((p, i) => { const f = S[i] / len; return over ? Math.max(wet(p[0], p[1]) ? -9 : T.h(p[0], p[1]), ny[e.a] * (1 - f) + ny[e.b] * f + Math.sin(f * Math.PI) * Math.min(3, len * .01)) : T.h(p[0], p[1]); });
+    e.P = P; e.S = S; e.L = len; e.N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });   // N points to the right of travel
+  });
+  const up = [0, 1, 0], ribbon = (m, e, a, b, dy, col) => { const s = m.count; e.P.forEach((p, i) => { const n = e.N[i]; for (const o of [a, b]) m.v(p[0] + n[0] * o, e.y[i] + dy, p[1] + n[1] * o, ...up, col); if (i) { const k = s + i * 2; m.tri(k - 2, k - 1, k); m.tri(k, k - 1, k + 1); } }); return [s, m.count]; };
+  const disc = (m, x, y, z, r, col) => { const s = m.count; m.v(x, y, z, ...up, col); for (let i = 0; i <= 14; i++) { const a = i / 14 * 6.2832; m.v(x + Math.cos(a) * r, y, z + Math.sin(a) * r, ...up, col); if (i) m.tri(s, s + i + 1, s + i); } return [s, m.count]; };
+  const road = new Mesh3(), walk = new Mesh3(), mark = new Mesh3(), ASPH = rgb('#777c7e'), HWY = rgb('#84898b'), WALK = rgb('#d6d2c7'), YEL = rgb('#e2b93b'), WHT = rgb('#eceae2'), wide = new Float32Array(net.nodes.length), deg = new Uint8Array(net.nodes.length), isHwy = e => e.cls === 'Interstate' || /Ramp|Bridge|Route 77/.test(e.n);
+  net.edges.forEach(e => { e.hwy = isHwy(e); deg[e.a]++; deg[e.b]++; wide[e.a] = Math.max(wide[e.a], e.w); wide[e.b] = Math.max(wide[e.b], e.w); });
+  net.edges.forEach(e => {
+    const h = e.w / 2; e.r = ribbon(road, e, -h, h, e.hwy ? .46 : .38, e.hwy ? HWY : ASPH); if (!e.hwy) ribbon(walk, e, -h - 2.2, h + 2.2, .1, WALK);
+    if (e.cls !== 'Local' && e.L > 14) { const two = e.lf && e.lb; if (two) { const c = (e.lb - e.lf) * .5 * (e.w / (e.lf + e.lb)); ribbon(mark, e, c - .3, c - .12, .56, YEL); ribbon(mark, e, c + .12, c + .3, .56, YEL); } else if (e.lf > 1) dash(mark, e, e.w, e.lf); }
+  });
+  function dash(m, e, w, n) { for (let l = 1; l < n; l++) { const o = -w / 2 + w * l / n; for (let i = 0; i < e.P.length - 1; i += 2) { const s = m.count; for (const k of [i, i + 1]) for (const q of [o - .1, o + .1]) m.v(e.P[k][0] + e.N[k][0] * q, e.y[k] + .56, e.P[k][1] + e.N[k][1] * q, ...up, WHT); m.tri(s, s + 1, s + 2); m.tri(s + 2, s + 1, s + 3); } } }
+  const nodeR = net.nodes.map(([a, b], i) => { const x = dm(a), z = dm(b), hw = net.edges; return deg[i] > 1 ? disc(road, x, ny[i] + .37, z, wide[i] / 2, ASPH) : null; });
+  net.nodes.forEach(([a, b], i) => deg[i] > 1 && disc(walk, dm(a), ny[i] + .09, dm(b), wide[i] / 2 + 2, WALK));
+  const deck = new Mesh3(), CON = rgb('#a9aaa5'); net.edges.forEach(e => { e.P.forEach((p, i) => { if (!i) return; const q = e.P[i - 1]; if (!wet(p[0], p[1]) && !wet(q[0], q[1])) return; for (const s of [-1, 1]) { const o = s * (e.w / 2 + .5), A = [q[0] + e.N[i - 1][0] * o, q[1] + e.N[i - 1][1] * o], C = [p[0] + e.N[i][0] * o, p[1] + e.N[i][1] * o], n = [e.N[i][0] * s, 0, e.N[i][1] * s], k = [deck.v(A[0], e.y[i - 1] - 1.3, A[1], ...n, CON), deck.v(C[0], e.y[i] - 1.3, C[1], ...n, CON), deck.v(C[0], e.y[i] + 1, C[1], ...n, CON), deck.v(A[0], e.y[i - 1] + 1, A[1], ...n, CON)]; deck.tri(k[0], k[1], k[2]); deck.tri(k[0], k[2], k[3]); } if (i % 5 === 0) box(deck, p[0], -2, p[1], 2, e.y[i] + .6, 2, CON); }); });
+  const geo = road.build(); return { road: geo, walk: walk.build(), mark: mark.build(), deck: deck.build(), nodeR, base: geo.attributes.color.array.slice(), ny, ribbon };
+}
+
+export function makeShore(city, T) {          // granite edge where land meets water
+  const m = new Mesh3(), c = rgb('#8d8a80'); for (const rings of city.ocean) for (const r of rings) { const p = pts(r); for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; const e = v => v[0] <= T.x0 + 1 || v[1] <= T.z0 + 1 || v[0] >= T.x0 + T.W - 1 || v[1] >= T.z0 + T.H - 1; if (e(a) && e(b)) continue; const n = [(b[1] - a[1]) / L, 0, -(b[0] - a[0]) / L], k = [[a, -2], [b, -2], [b, Math.max(.9, T.h(...b)) + .1], [a, Math.max(.9, T.h(...a)) + .1]].map(([q, y]) => m.v(q[0], y, q[1], ...n, c)); m.tri(k[0], k[1], k[2]); m.tri(k[0], k[2], k[3]); } } return m.build();
+}
+export function makeRail(city, T) { const m = new Mesh3(), c = rgb('#8d8275'); city.rail.forEach(r => { const p = pts(r); for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; const n = Math.ceil(L / 8), ox = -(b[1] - a[1]) / L, oz = (b[0] - a[0]) / L; for (let k = 0; k < n; k++) { const q = [k, k + 1].map(t => [a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n]), s = m.count; for (const e of q) for (const o of [-1.3, 1.3]) m.v(e[0] + ox * o, Math.max(1, T.h(...e)) + .22, e[1] + oz * o, 0, 1, 0, c); m.tri(s, s + 2, s + 1); m.tri(s + 2, s + 3, s + 1); } } }); return m.build(); }
