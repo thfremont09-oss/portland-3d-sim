@@ -11,7 +11,7 @@ export interface TwinGraph {
   lanes: ArrayLike<number>;
 }
 
-export interface TwinEdge { P: Point[]; sp: number; w: number; cls?: string }
+export interface TwinEdge { P: Point[]; sp: number; w: number; cls?: string; n?: string }
 
 export interface TwinNet { nodes: [number, number][]; edges: TwinEdge[]; signals: number[] }
 
@@ -47,7 +47,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
     const bay = room >= BAY_LANE_MIN && length >= BAY_MIN_STREET && outDeg[g.to[a]!]! >= 3 ? Math.min(BAY_MAX, length * BAY_SHARE) : 0;
     edges.push({
       id: a, base, from: g.from[a]!, to: g.to[a]!, points, lanes: g.lanes[a]!,
-      speed: e.sp * MPH, oneway, width: e.w, reversed: !forward, priority: PRIORITY[e.cls ?? ''] ?? 1, ...(bay ? { bay } : {}),
+      speed: e.sp * MPH, oneway, width: e.w, reversed: !forward, priority: (PRIORITY[e.cls ?? ''] ?? 1) - (/\bRamp\b/i.test(e.n ?? '') ? 1 : 0), ...(bay ? { bay } : {}), ...(e.n ? { name: e.n } : {}),
     });
     phase.push(Math.abs(Math.sin(Math.atan2(p[1] - q[1], p[0] - q[0]) + GRID_TURN)) > Math.SQRT1_2 ? 1 : 0);
   }

@@ -4,7 +4,9 @@ import { lightFor, shouldStop } from './signal';
 
 export interface Trip { id: number; depart: number; route: number[]; speedFactor?: number }
 
-export interface Finished { id: number; depart: number; arrive: number }
+export interface Finished { id: number; depart: number; arrive: number; dist: number; stopped: number; origin: number }
+
+export interface EdgeStats { meters: number; delay: number; out: number; maxQueue: number }
 
 export interface Car {
   id: number;
@@ -22,19 +24,21 @@ export interface Car {
   stuck: number;
   from: number;
   change: number;
+  dist: number;
+  stopped: number;
 }
 
 export const WAIT = { none: 0, clearing: -1, noRoom: -2 } as const;
 
 export interface Crossing { id: number; node: number; from: number; to: number; lane: number; t: number }
 
-interface Candidate { c: Car; from: Edge; to: Edge; eta: number; committed: boolean; rank: number }
+interface Candidate { c: Car; from: Edge; to: Edge; lane: number; eta: number; committed: boolean; rank: number }
 
-interface Reservation { from: Edge; to: Edge; until: number }
+interface Reservation { from: Edge; to: Edge; lane: number; at: number }
 
 export const CAR = { length: 4.5, minGap: 2, headway: 1.2, accel: 1.5, comfortDecel: 2.5, maxDecel: 9 };
 
-export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, clear: 1.5, commitDecel: 4 };
+export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, clear: 1.5, clearMerge: 0.8, commitDecel: 4 };
 
 export const LANES = {
   duration: 2.5, politeness: 0.3, threshold: 0.2, safeDecel: 4, mandatorySafeDecel: 6,
@@ -42,6 +46,8 @@ export const LANES = {
 };
 
 export const FRAME_STRIDE = 6;
+
+export const SLOW = 0.5;
 
 function idm(v: number, v0: number, gap: number, dv: number): number {
   const { accel, comfortDecel, minGap, headway, maxDecel } = CAR;
@@ -65,13 +71,17 @@ export class Sim {
   readonly finished: Finished[] = [];
   readonly lanes = new Map<number, Car[][]>();
   readonly byId = new Map<number, Car>();
+  readonly stats = new Map<number, EdgeStats>();
   crossings: Crossing[] | null = null;
   private steps = 0;
   private pending: Trip[] = [];
   private reservations = new Map<number, Reservation[]>();
 
   constructor(readonly net: Network, readonly dt = 0.2) {
-    for (const e of net.edges.values()) this.lanes.set(e.id, Array.from({ length: e.totalLanes }, () => []));
+    for (const e of net.edges.values()) {
+      this.lanes.set(e.id, Array.from({ length: e.totalLanes }, () => []));
+      this.stats.set(e.id, { meters: 0, delay: 0, out: 0, maxQueue: 0 });
+    }
   }
 
   addTrips(trips: Trip[]) {
@@ -177,6 +187,8 @@ export class Sim {
       if (!ok) { dropped++; continue; }
       const car = this.byId.get(c.id)!;
       car.depart = c.depart;
+      car.dist = c.dist;
+      car.stopped = c.stopped;
       if (intact) kept++;
       else rerouted++;
     }
@@ -200,7 +212,7 @@ export class Sim {
   private car(id: number, depart: number, route: Edge[], idx: number, lane: number, s: number, v: number, speedFactor: number): Car {
     const car: Car = {
       id, depart, route, idx, lane, s, v, a: 0, speedFactor,
-      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0,
+      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0,
     };
     this.byId.set(id, car);
     this.count++;
@@ -239,9 +251,15 @@ export class Sim {
     return !rear || rear.s >= CAR.length + CAR.minGap;
   }
 
-  private reserve(from: Edge, to: Edge, c: Car) {
+  private clash(aFrom: Edge, aTo: Edge, aLane: number, bFrom: Edge, bTo: Edge, bLane: number): boolean {
+    if (aFrom.id === bFrom.id) return false;
+    if (aTo.id === bTo.id) return aLane === bLane;
+    return conflicts(aFrom, aTo, bFrom, bTo);
+  }
+
+  private reserve(from: Edge, to: Edge, lane: number, c: Car) {
     const list = this.reservations.get(from.to) ?? [];
-    list.push({ from, to, until: this.t + YIELD.clear });
+    list.push({ from, to, lane, at: this.t });
     this.reservations.set(from.to, list);
     this.crossings?.push({ id: c.id, node: from.to, from: from.id, to: to.id, lane: c.lane, t: this.t });
   }
@@ -264,7 +282,7 @@ export class Sim {
             continue;
           }
           cands.push({
-            c, from, to, eta: dist / Math.max(c.v, 2),
+            c, from, to, lane: this.laneOn(to, c.route[c.idx + 2]), eta: dist / Math.max(c.v, 2),
             committed: (c.v * c.v) / (2 * YIELD.commitDecel) > dist,
             rank: from.priority * 2 + (turnBetween(from, to) === 'left' ? 0 : 1),
           });
@@ -272,7 +290,7 @@ export class Sim {
       }
       let held = this.reservations.get(node);
       if (held) {
-        held = held.filter((r) => r.until > this.t);
+        held = held.filter((r) => r.at + YIELD.clear > this.t);
         if (held.length) this.reservations.set(node, held);
         else { this.reservations.delete(node); held = undefined; }
       }
@@ -280,13 +298,13 @@ export class Sim {
       cands.sort((x, y) => Number(y.committed) - Number(x.committed) || y.rank - x.rank || x.eta - y.eta || x.c.id - y.c.id);
       cands.forEach((x, i) => {
         if (x.committed) return;
-        if (held?.some((r) => conflicts(x.from, x.to, r.from, r.to))) {
+        if (held?.some((r) => (r.to.id !== x.to.id || r.at + YIELD.clearMerge > this.t) && this.clash(x.from, x.to, x.lane, r.from, r.to, r.lane))) {
           x.c.yield = true;
           x.c.waitingFor = WAIT.clearing;
           return;
         }
         const y = cands.slice(0, i).find((y) =>
-          conflicts(x.from, x.to, y.from, y.to) &&
+          this.clash(x.from, x.to, x.lane, y.from, y.to, y.lane) &&
           y.eta < x.eta + (x.to.id === y.to.id ? YIELD.gapMerge : YIELD.gapCross));
         x.c.yield = !!y;
         if (y) x.c.waitingFor = y.c.id;
@@ -386,19 +404,25 @@ export class Sim {
     const dt = this.dt;
     for (const [id, lanes] of this.lanes) {
       const edge = this.net.edge(id);
+      const st = this.stats.get(id)!;
       for (const list of lanes) {
         let lead: Car | undefined;
+        let queue = 0;
         for (const c of list) {
           const v = Math.max(0, c.v + c.a * dt);
           let s = c.s + ((c.v + v) / 2) * dt;
           c.v = v;
           if (lead && s > lead.s - CAR.length) { s = lead.s - CAR.length; c.v = Math.min(c.v, lead.v); }
           if (!lead && c.hold && s > edge.length) { s = edge.length; c.v = 0; }
+          st.meters += s - c.s;
+          c.dist += s - c.s;
           c.s = s;
           c.stuck = c.v < 0.2 ? c.stuck + dt : 0;
           c.change = Math.max(0, c.change - dt);
+          if (c.v < SLOW) { c.stopped += dt; st.delay += dt; queue++; }
           lead = c;
         }
+        if (queue > st.maxQueue) st.maxQueue = queue;
       }
     }
   }
@@ -413,7 +437,8 @@ export class Sim {
             list.shift();
             this.byId.delete(c.id);
             this.count--;
-            this.finished.push({ id: c.id, depart: c.depart, arrive: this.t + this.dt });
+            this.stats.get(id)!.out++;
+            this.finished.push({ id: c.id, depart: c.depart, arrive: this.t + this.dt, dist: c.dist, stopped: c.stopped, origin: c.route[0]!.base });
             continue;
           }
           const next = c.route[c.idx + 1]!;
@@ -423,7 +448,8 @@ export class Sim {
           const s = c.s - edge.length;
           if (rear && rear.s - CAR.length < s) { c.s = edge.length; c.v = 0; this.blocked++; break; }
           list.shift();
-          this.reserve(edge, next, c);
+          this.stats.get(id)!.out++;
+          this.reserve(edge, next, lane, c);
           c.idx++;
           c.lane = lane;
           c.from = lane;

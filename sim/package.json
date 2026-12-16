@@ -6,7 +6,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "bench": "esbuild bench/bench.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.out.mjs && node bench/.out.mjs ../public/data/net.json"
+    "bench": "esbuild bench/bench.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.out.mjs && node bench/.out.mjs ../public/data/net.json",
+    "compare": "esbuild bench/compare.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.compare.mjs && node bench/.compare.mjs ../public/data/net.json"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
