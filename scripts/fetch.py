@@ -45,6 +45,7 @@ L=[
 ('trees',C+'/ParksRec/Trees/MapServer/1','CommonName,DBH,TreeStatus'),
 ('pavement',C+'/Pavement_Markings/MapServer/4','St_Name,Width,Surface_type'),
 ('schools',C+'/structure/Schools/MapServer/69','NAMES,Type'),
+('signs','https://services1.arcgis.com/Z84SVYy1QoXoOXkk/arcgis/rest/services/StreetScanSigns/FeatureServer/0','SignLegend,SignType,Symbol'),
 ]
 only=sys.argv[1:]
 os.makedirs('raw',exist_ok=True)

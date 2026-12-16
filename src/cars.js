@@ -10,9 +10,10 @@ export class Cars {
   constructor(scene, net, max) {
     this.net = net; this.max = max; this.cars = []; this.scale = 1; this.clock = 0; this.night = { value: 0 };
     this.mesh = new THREE.InstancedMesh(carGeo(), this.material(), max); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0; scene.add(this.mesh);
-    const c = new THREE.Color(); for (let i = 0; i < max; i++) this.mesh.setColorAt(i, c.set(PAINT[Math.random() ** 1.3 * PAINT.length | 0]));
+    for (let i = 0; i < max; i++) this.mesh.setColorAt(i, Cars.paint());
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
   }
+  static paint() { return new THREE.Color(PAINT[Math.random() ** 1.3 * PAINT.length | 0]); }
   material() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .1 }), n = this.night;
     m.onBeforeCompile = s => { s.uniforms.uN = n; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=glow;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vG; uniform float uN;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif(vG>.5) totalEmissiveRadiance += (vG>1.5 ? vec3(1.6,.06,.04) : vec3(2.4,2.0,1.35))*(.12+uN);'); };
@@ -38,7 +39,7 @@ export class Cars {
   spawn(any) {
     const r = this.route(); if (!r || !r.length) return; const g = this.g; let k = 0;
     if (any) { let T = 0; for (const a of r) T += this.res.t[a]; let x = Math.random() * T; while (k < r.length - 1 && (x -= this.res.t[r[k]]) > 0) k++; }
-    const a = r[k], L = this.net.edges[g.edge[a]].L, c = { r, k, a, s: any ? Math.random() * L : 0, v: 0, ln: Math.random() * g.lanes[a] | 0, stuck: 0, big: Math.random() < .06, id: 0 };
+    const a = r[k], L = this.net.edges[g.edge[a]].L, c = { r, k, a, s: any ? Math.random() * L : 0, v: 0, ln: Math.random() * g.lanes[a] | 0, stuck: 0, big: Math.random() < .06, id: 0, color: Cars.paint() };   // the colour belongs to the car, not to its place in the list
     const q = this.q_[a]; if (q.some(o => o.ln === c.ln && Math.abs(o.s - c.s) < SPACING)) return; q.push(c); q.sort((x, y) => y.s - x.s); this.cars.push(c);
   }
   green(a, node) { if (!this.sigSet.has(node) || this.inDeg[node] < 3) return true; const t = (this.clock + node * 7.3) % 52; return this.phase[a] ? t < 23 : t > 26 && t < 49; }
@@ -65,9 +66,9 @@ export class Cars {
       const e = net.edges[g.edge[c.a]], f = g.dir[c.a] > 0, S = f ? Math.min(c.s, e.L) : Math.max(0, e.L - c.s); let j = Math.min(e.P.length - 2, S / e.L * (e.P.length - 1) | 0); while (j > 0 && e.S[j] > S) j--; while (j < e.P.length - 2 && e.S[j + 1] < S) j++;
       const a = e.P[j], b = e.P[j + 1], t = Math.min(1, Math.max(0, (S - e.S[j]) / (e.S[j + 1] - e.S[j] || 1))), tot = g.lanes[c.a], two = net.edges[g.edge[c.a]], o = (this.both?.[g.edge[c.a]] ? (c.ln + .5) * Math.min(LANE, e.w / 2 / tot) : (c.ln + .5 - tot / 2) * Math.min(LANE, e.w / tot)) * (f ? 1 : -1), n = e.N[j];
       v.set(a[0] + (b[0] - a[0]) * t + n[0] * o, e.y[j] + (e.y[j + 1] - e.y[j]) * t + .45, a[1] + (b[1] - a[1]) * t + n[1] * o);
-      q.setFromAxisAngle(up, Math.atan2(-(b[1] - a[1]), b[0] - a[0]) + (f ? 0 : Math.PI)); s.set(k * (c.big ? 1.7 : 1), k * (c.big ? 1.75 : 1), k * (c.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i++, m);
+      q.setFromAxisAngle(up, Math.atan2(-(b[1] - a[1]), b[0] - a[0]) + (f ? 0 : Math.PI)); s.set(k * (c.big ? 1.7 : 1), k * (c.big ? 1.75 : 1), k * (c.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i++, c.color);
     }
-    this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor.needsUpdate = true;
   }
 }
 function carGeo() {                               // body + cabin + lights, pointing +x
