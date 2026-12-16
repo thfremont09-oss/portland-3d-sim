@@ -1,4 +1,5 @@
 import type { EdgeSpec, NetworkSpec, Point } from './network';
+import { planSignals } from './timing';
 
 export interface TwinGraph {
   n: number;
@@ -30,7 +31,7 @@ const PRIORITY: Record<string, number> = {
   'Minor Arterial': 3, 'Major Collector': 2, Local: 1,
 };
 
-export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): NetworkSpec {
+export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, volume?: ArrayLike<number>): NetworkSpec {
   const inDeg = new Uint8Array(g.n), outDeg = new Uint8Array(g.n);
   for (let a = 0; a < g.m; a++) { inDeg[g.to[a]!]!++; outDeg[g.from[a]!]!++; }
   const edges: EdgeSpec[] = [];
@@ -53,11 +54,13 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): Ne
   const signals = net.signals.filter((node) => inDeg[node]! >= 3).map((node) => {
     const into = edges.filter((e) => e.to === node);
     return {
-      node, offset: -node * NODE_OFFSET, yellow: YELLOW,
+      node, offset: -node * NODE_OFFSET, yellow: YELLOW, source: 'guess' as const,
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  return { version: '0.4', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  const spec: NetworkSpec = { version: '0.5', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0);
+  return spec;
 }
 
 export class RouteSampler {

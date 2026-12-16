@@ -40,7 +40,7 @@ const assignMs = performance.now() - tAssign;
 const flags = new Uint8Array(raw.edges.length);
 for (let a = 0; a < g.m; a++) flags[g.edge[a]] |= g.dir[a] > 0 ? 1 : 2;
 const both = flags.map((b) => (b === 3 ? 1 : 0));
-const spec = toSpec(g, raw as TwinNet, both);
+const spec = toSpec(g, raw as TwinNet, both, res.v);
 const net = new Network(spec);
 const sampler = new RouteSampler(g, raw.zones, od, res);
 

@@ -21,7 +21,7 @@ export interface EdgeSpec {
 
 export interface PhaseSpec { duration: number; green: number[] }
 
-export interface SignalSpec { node: number; offset: number; yellow: number; phases: PhaseSpec[] }
+export interface SignalSpec { node: number; offset: number; yellow: number; phases: PhaseSpec[]; source?: 'measured' | 'estimated' | 'guess' }
 
 export interface NetworkSpec { version: string; nodes: NodeSpec[]; edges: EdgeSpec[]; signals: SignalSpec[] }
 

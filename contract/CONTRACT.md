@@ -1,4 +1,4 @@
-# Contract v0.4 (draft)
+# Contract v0.5 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,11 +24,11 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.4",
+  "version": "0.5",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
                 "lanes", "speed", "oneway", "width", "reversed", "priority", "bay", "name", "defaulted": [field, ...] }],
-  "signals": [{ "node", "offset", "yellow",
+  "signals": [{ "node", "offset", "yellow", "source",
                 "phases": [{ "duration", "green": [edge id, ...] }] }]
 }
 ```
@@ -39,6 +39,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 - `priority` (optional, default 0): higher means the street has right of way at intersections without signals. Built from road class: interstate 5, principal arterial 4, minor arterial 3, major collector 2, local 1. Equal priority means first come, first served; within the same priority, left turns yield. Traffic drives on the right.
 - `bay` (optional): length in meters of a left-turn bay at the end of the edge, an extra lane numbered after the regular lanes and nearest the middle of the street. Inferred where the drawn street is wide enough for one more lane at least 2.8 m wide.
 - `speed` is in m/s. `defaulted` lists the fields filled from defaults by street type.
+- `source` says where a signal's timing comes from: `measured` (city timing plans), `estimated` (Webster's method from modeled busiest-hour volumes, coordinated into green waves along arterials) or `guess`.
 - Signals run fixed cycles. A phase lasts `duration` seconds; its last `yellow` seconds are yellow for the listed edges. Edges entering a signal node and listed in no phase are always red.
 
 ## Worker messages
