@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "esbuild bench/bench.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.out.mjs && node bench/.out.mjs ../public/data/net.json"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

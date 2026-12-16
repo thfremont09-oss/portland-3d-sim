@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { Network } from '../src/network';
+import { toSpec, type TwinGraph, type TwinNet } from '../src/twin';
+
+const net: TwinNet = {
+  nodes: [[0, 0], [1000, 0], [1000, -1000], [2000, 0]],
+  edges: [
+    { P: [[0, 0], [100, 0]], sp: 25, w: 10 },
+    { P: [[100, 0], [100, -100]], sp: 30, w: 6 },
+    { P: [[100, 0], [200, 0]], sp: 25, w: 10 },
+  ],
+  signals: [1, 3],
+};
+
+const g: TwinGraph = {
+  n: 4, m: 4,
+  from: [0, 1, 2, 3], to: [1, 0, 1, 1], edge: [0, 0, 1, 2], dir: [1, -1, -1, -1], lanes: [1, 1, 2, 1],
+};
+
+describe('world-side graph to engine network', () => {
+  const spec = toSpec(g, net, [1, 0, 0]);
+
+  it('makes one engine edge per directed link, keeping the street as base', () => {
+    expect(spec.edges.map((e) => [e.id, e.base, e.reversed])).toEqual([[0, 0, false], [1, 0, true], [2, 1, true], [3, 2, true]]);
+    expect(spec.edges[1]!.points).toEqual([[100, 0], [0, 0]]);
+    expect(spec.edges[0]!.speed).toBeCloseTo(11.176);
+    expect(spec.edges.map((e) => e.oneway)).toEqual([false, false, true, true]);
+  });
+
+  it('converts node positions from tenths of a meter', () => {
+    expect(spec.nodes[1]).toEqual({ id: 1, x: 100, z: 0 });
+  });
+
+  it('puts signals only where three or more links arrive, splitting them into two phases', () => {
+    expect(spec.signals.map((s) => s.node)).toEqual([1]);
+    const [a, b] = spec.signals[0]!.phases;
+    expect([...a!.green, ...b!.green].sort()).toEqual([0, 2, 3]);
+    expect(a!.green).toContain(2);
+    expect(b!.green).toEqual(expect.arrayContaining([0, 3]));
+    expect(() => new Network(spec)).not.toThrow();
+  });
+});

@@ -5,6 +5,7 @@ import { linkTime } from './sim.js';
 import { Sim, FRAME_STRIDE } from '../sim/src/engine.ts';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
+import { toSpec, RouteSampler } from '../sim/src/twin.ts';
 
 const PAINT = ['#e9ebea', '#c5cacc', '#8b9296', '#33393d', '#1f2427', '#8d2f2b', '#2f4f73', '#4f6a58', '#b9a37c', '#f4f2ea'];
 const DT = .2;
@@ -23,7 +24,7 @@ export class Cars {
   }
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
-    this.g = g; this.zones = zones; this.res = res; const n = zones.length, cum = new Float64Array(n * n); let s = 0; for (let i = 0; i < n * n; i++) { s += od[i]; cum[i] = s; } this.cum = cum; this.tot = s;
+    this.g = g; this.res = res; this.routes = new RouteSampler(g, zones, od, res);
     this.sim = new Sim(new Network(toSpec(g, this.net, this.both)), DT); this.due = 0; this.info.clear(); this.setLevel(this.level ?? 1, true);
   }
   setLevel(level) {
@@ -33,13 +34,8 @@ export class Cars {
     let tries = this.want * 3; while (sim.count < this.want && tries-- > 0) this.spawn(true);
     for (const id of sim.byId.keys()) { if (sim.count <= this.want) break; this.drop(id); }
   }
-  route() {
-    const { cum, tot, zones, res, g } = this, r = Math.random() * tot; let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = lo + hi >> 1; cum[m] < r ? lo = m + 1 : hi = m; }
-    const n = zones.length, o = lo / n | 0, d = lo % n; if (o === d) return null; const p = res.trees[Math.random() * res.trees.length | 0][o], out = []; let u = zones[d]; while (u !== zones[o]) { const a = p[u]; if (a < 0) return null; out.push(a); u = g.from[a]; } return out.reverse();
-  }
   spawn(any) {
-    const r = this.route(); if (!r || !r.length) return; let k = 0;
-    if (any) { let T = 0; for (const a of r) T += this.res.t[a]; let x = Math.random() * T; while (k < r.length - 1 && (x -= this.res.t[r[k]]) > 0) k++; }
+    const r = this.routes.route(Math.random); if (!r || !r.length) return; const k = any ? this.routes.startOn(r, Math.random) : 0;
     const e = this.sim.net.edge(r[k]), id = this.nextId++;
     if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5)) this.info.set(id, { color: Cars.paint(), big: Math.random() < .06 });
   }
@@ -69,19 +65,6 @@ export class Cars {
     }
     this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
-}
-function toSpec(g, net, both) {
-  const inDeg = new Uint8Array(g.n), arcs = []; for (let a = 0; a < g.m; a++) inDeg[g.to[a]]++;
-  const edges = []; for (let a = 0; a < g.m; a++) {
-    const e = net.edges[g.edge[a]], f = g.dir[a] > 0, P = f ? e.P : e.P.slice().reverse(), n = P.length;
-    edges.push({ id: a, base: g.edge[a], from: g.from[a], to: g.to[a], points: P, lanes: g.lanes[a], speed: e.sp * .44704, oneway: !both?.[g.edge[a]], width: e.w, reversed: !f });
-    arcs.push(Math.abs(Math.sin(Math.atan2(P[n - 1][1] - P[n - 2][1], P[n - 1][0] - P[n - 2][0]) + .75)) > .7071 ? 1 : 0);
-  }
-  const signals = net.signals.filter(node => inDeg[node] >= 3).map(node => {
-    const into = edges.filter(e => e.to === node);
-    return { node, offset: -node * 7.3, yellow: 3, phases: [{ duration: 26, green: into.filter(e => arcs[e.id]).map(e => e.id) }, { duration: 26, green: into.filter(e => !arcs[e.id]).map(e => e.id) }] };
-  });
-  return { version: '0.2', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
 }
 function carGeo() {                               // body + cabin + lights, pointing +x
   const P = [], N = [], C = [], G = [], box = (x0, x1, y0, y1, z0, z1, c, g = 0, inset = 0) => { const a = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0 + inset, y1, z0 + inset * .3], [x1 - inset, y1, z0 + inset * .3], [x1 - inset, y1, z1 - inset * .3], [x0 + inset, y1, z1 - inset * .3]], f = (i, n) => [0, 1, 2, 0, 2, 3].forEach(k => { P.push(...a[i[k]]); N.push(...n); C.push(c, c, c); G.push(g); }); f([4, 7, 6, 5], [0, 1, 0]); f([0, 4, 5, 1], [0, 0, -1]); f([2, 6, 7, 3], [0, 0, 1]); f([1, 5, 6, 2], [1, 0, 0]); f([3, 7, 4, 0], [-1, 0, 0]); };
