@@ -21,23 +21,32 @@ const CYCLE = 52;
 const YELLOW = 3;
 const NODE_OFFSET = 7.3;
 const GRID_TURN = 0.75;
+const BAY_LANE_MIN = 2.8;
+const BAY_MIN_STREET = 40;
+const BAY_MAX = 45;
+const BAY_SHARE = 0.4;
 const PRIORITY: Record<string, number> = {
   Interstate: 5, 'Other Freeway or Expressway': 5, 'Other Principal Arterial': 4,
   'Minor Arterial': 3, 'Major Collector': 2, Local: 1,
 };
 
 export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): NetworkSpec {
-  const inDeg = new Uint8Array(g.n);
-  for (let a = 0; a < g.m; a++) inDeg[g.to[a]!]!++;
+  const inDeg = new Uint8Array(g.n), outDeg = new Uint8Array(g.n);
+  for (let a = 0; a < g.m; a++) { inDeg[g.to[a]!]!++; outDeg[g.from[a]!]!++; }
   const edges: EdgeSpec[] = [];
   const phase: number[] = [];
   for (let a = 0; a < g.m; a++) {
     const base = g.edge[a]!, e = net.edges[base]!, forward = g.dir[a]! > 0;
     const points = forward ? e.P : e.P.slice().reverse();
     const p = points[points.length - 1]!, q = points[points.length - 2]!;
+    let length = 0;
+    for (let i = 1; i < points.length; i++) length += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+    const oneway = !both?.[base], lanes = g.lanes[a]!;
+    const room = e.w / (oneway ? lanes + 1 : 2 * (lanes + 1));
+    const bay = room >= BAY_LANE_MIN && length >= BAY_MIN_STREET && outDeg[g.to[a]!]! >= 3 ? Math.min(BAY_MAX, length * BAY_SHARE) : 0;
     edges.push({
       id: a, base, from: g.from[a]!, to: g.to[a]!, points, lanes: g.lanes[a]!,
-      speed: e.sp * MPH, oneway: !both?.[base], width: e.w, reversed: !forward, priority: PRIORITY[e.cls ?? ''] ?? 1,
+      speed: e.sp * MPH, oneway, width: e.w, reversed: !forward, priority: PRIORITY[e.cls ?? ''] ?? 1, ...(bay ? { bay } : {}),
     });
     phase.push(Math.abs(Math.sin(Math.atan2(p[1] - q[1], p[0] - q[0]) + GRID_TURN)) > Math.SQRT1_2 ? 1 : 0);
   }
@@ -48,7 +57,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): Ne
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  return { version: '0.3', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  return { version: '0.4', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
 }
 
 export class RouteSampler {

@@ -37,12 +37,12 @@ export class Cars {
   spawn(any) {
     const r = this.routes.route(Math.random); if (!r || !r.length) return; const k = any ? this.routes.startOn(r, Math.random) : 0;
     const e = this.sim.net.edge(r[k]), id = this.nextId++;
-    if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5)) this.info.set(id, { color: Cars.paint(), big: Math.random() < .06 });
+    if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5, undefined, .85 + Math.random() * .3)) this.info.set(id, { color: Cars.paint(), big: Math.random() < .06 });
   }
   drop(id) { this.sim.remove(id); this.info.delete(id); }
   join(a, s, color) {
     let r = [a]; for (const c of this.sim.byId.values()) { const i = c.route.findIndex((e, j) => j >= c.idx && e.id === a); if (i >= 0) { r = c.route.slice(i).map(e => e.id); break; } }
-    const id = this.nextId++; if (this.sim.place(id, r, 0, s, 1.5)) { this.info.set(id, { color, big: false }); return true; } return false;
+    const id = this.nextId++; if (this.sim.place(id, r, 0, s, 1.5, 0)) { this.info.set(id, { color, big: false }); return true; } return false;
   }
   takeNear(a, s, range) {
     for (const list of this.sim.lanes.get(a) || []) for (const c of list) { const it = this.info.get(c.id); if (it && !it.big && Math.abs(c.s - s) < range) { this.drop(c.id); return it.color; } }

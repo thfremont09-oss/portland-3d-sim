@@ -14,6 +14,7 @@ export interface EdgeSpec {
   width?: number;
   reversed?: boolean;
   priority?: number;
+  bay?: number;
   name?: string;
   defaulted?: string[];
 }
@@ -32,6 +33,9 @@ export interface Edge extends EdgeSpec {
   headingIn: number;
   headingOut: number;
   laneWidth: number;
+  totalLanes: number;
+  bayLane: number;
+  bayStart: number;
   priority: number;
   inAngle: number;
   outAngle: number;
@@ -53,16 +57,22 @@ function buildEdge(spec: EdgeSpec): Edge {
     const a = p[i - 1]!, b = p[i]!;
     cum.push(cum[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
+  const length = cum[cum.length - 1]!;
+  const hasBay = (spec.bay ?? 0) > 0;
+  const total = spec.lanes + (hasBay ? 1 : 0);
   return {
     ...spec,
     cum,
-    length: cum[cum.length - 1]!,
+    length,
     headingIn: heading(p[0]!, p[1]!),
     headingOut: heading(p[p.length - 2]!, p[p.length - 1]!),
     priority: spec.priority ?? 0,
     inAngle: wrap(heading(p[p.length - 2]!, p[p.length - 1]!) + Math.PI),
     outAngle: wrap(heading(p[0]!, p[1]!)),
-    laneWidth: spec.width ? Math.min(LANE_WIDTH, spec.width / (spec.oneway ? spec.lanes : 2 * spec.lanes)) : LANE_WIDTH,
+    laneWidth: spec.width ? Math.min(LANE_WIDTH, spec.width / (spec.oneway ? total : 2 * total)) : LANE_WIDTH,
+    totalLanes: total,
+    bayLane: hasBay ? spec.lanes : -1,
+    bayStart: hasBay ? length - Math.min(spec.bay!, length) : Infinity,
   };
 }
 
@@ -128,4 +138,18 @@ export function conflicts(aIn: Edge, aOut: Edge, bIn: Edge, bOut: Edge): boolean
   if (aOut.id === bOut.id) return true;
   const p = wrap(aIn.inAngle + SIDE), q = wrap(aOut.outAngle - SIDE);
   return between(wrap(bIn.inAngle + SIDE), p, q) !== between(wrap(bOut.outAngle - SIDE), p, q);
+}
+
+export function laneOffset(edge: Edge, lane: number): number {
+  const total = edge.totalLanes;
+  return (edge.oneway ? total / 2 - lane - 0.5 : total - lane - 0.5) * edge.laneWidth;
+}
+
+export function allowedLanes(edge: Edge, next?: Edge): number {
+  const regular = (1 << edge.lanes) - 1;
+  if (!next) return regular;
+  const turn = turnBetween(edge, next);
+  if (turn === 'left') return (1 << (edge.lanes - 1)) | (edge.bayLane >= 0 ? 1 << edge.bayLane : 0);
+  if (turn === 'right') return 1;
+  return regular;
 }

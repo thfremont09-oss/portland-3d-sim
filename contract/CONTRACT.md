@@ -1,4 +1,4 @@
-# Contract v0.3 (draft)
+# Contract v0.4 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,10 +24,10 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.3",
+  "version": "0.4",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
-                "lanes", "speed", "oneway", "width", "reversed", "priority", "name", "defaulted": [field, ...] }],
+                "lanes", "speed", "oneway", "width", "reversed", "priority", "bay", "name", "defaulted": [field, ...] }],
   "signals": [{ "node", "offset", "yellow",
                 "phases": [{ "duration", "green": [edge id, ...] }] }]
 }
@@ -37,6 +37,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 - `points` run from `from` to `to`. Lanes are numbered from the right, 3.2 m wide. A two-way edge's lanes start at the centerline; a one-way edge's lanes are centered on it.
 - `width` (optional) is the drawn width of the whole street in meters; lanes narrow to fit it, up to 3.2 m. `reversed` is true when `points` run opposite to the `net.json` street's points.
 - `priority` (optional, default 0): higher means the street has right of way at intersections without signals. Built from road class: interstate 5, principal arterial 4, minor arterial 3, major collector 2, local 1. Equal priority means first come, first served; within the same priority, left turns yield. Traffic drives on the right.
+- `bay` (optional): length in meters of a left-turn bay at the end of the edge, an extra lane numbered after the regular lanes and nearest the middle of the street. Inferred where the drawn street is wide enough for one more lane at least 2.8 m wide.
 - `speed` is in m/s. `defaulted` lists the fields filled from defaults by street type.
 - Signals run fixed cycles. A phase lasts `duration` seconds; its last `yellow` seconds are yellow for the listed edges. Edges entering a signal node and listed in no phase are always red.
 
@@ -57,7 +58,7 @@ Worker to renderer, 10 times a second:
 | --- | --- |
 | `frame` | `t` (simulated seconds), `count`, `data`: transferred `Float32Array` |
 
-`data` holds 6 floats per car: `id, x, z, heading, base, s`. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
+`data` holds 6 floats per car: `id, x, z, heading, base, s`. `x, z` include the car's lane, and move smoothly between lanes during a lane change. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
 
 ## Open decisions
 
