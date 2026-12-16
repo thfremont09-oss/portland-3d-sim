@@ -1,5 +1,5 @@
-import fs from 'fs'; import {buildGraph,assign,K_PEAK} from '../site/src/sim.js';
-const raw=JSON.parse(fs.readFileSync('site/data/net0.json')); const net={...raw,nodes:raw.nodes};
+import fs from 'fs'; import {buildGraph,assign,K_PEAK} from '../src/sim.js';
+const raw=JSON.parse(fs.readFileSync('raw/net0.json')); const net={...raw,nodes:raw.nodes};
 const g=buildGraph(net),Z=net.zones,n=Z.length,zw=net.zw;
 // target flow per arc at the busiest hour
 const T=new Float64Array(g.m),W=new Float64Array(g.m);
@@ -24,5 +24,5 @@ for(let it=0;it<90;it++){
 let k=0;const enc=new Uint16Array(n*n);for(let i=0;i<n*n;i++){enc[i]=Math.min(65535,Math.round(best.OD[i]*20));if(enc[i])k++}
 const od2=Float64Array.from(enc,x=>x/20),t0=Date.now(),q=await assign(g,Z,od2,{iters:14});console.log('assign ms',Date.now()-t0,'nonzero',k,JSON.stringify(stat(q.v,e=>e.m)));
 raw.od=Buffer.from(enc.buffer).toString('base64');raw.fit={measured:stat(q.v,e=>e.m),all:stat(q.v,()=>true),trips:Math.round(od2.reduce((a,b)=>a+b))};
-fs.writeFileSync('site/data/net.json',JSON.stringify(raw));
+fs.writeFileSync('public/data/net.json',JSON.stringify(raw));
 const big=[...T.keys()].filter(a=>net.edges[g.edge[a]].m).sort((a,b)=>Math.abs(q.v[b]-T[b])-Math.abs(q.v[a]-T[a])).slice(0,12).map(a=>[net.edges[g.edge[a]].n,Math.round(T[a]),Math.round(q.v[a])]);console.log(JSON.stringify(big));

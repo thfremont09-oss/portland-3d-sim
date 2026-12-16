@@ -47,6 +47,10 @@ L=[
 ('schools',C+'/structure/Schools/MapServer/69','NAMES,Type'),
 ]
 only=sys.argv[1:]
+os.makedirs('raw',exist_ok=True)
+if not only or 'dem' in only:   # USGS terrain. build.py relies on this exact box and size.
+    q=urllib.parse.urlencode(dict(bbox=BB,bboxSR=4326,imageSR=4326,size='980,956',format='tiff',pixelType='F32',interpolation='RSP_BilinearInterpolation',f='image'))
+    open('raw/dem.tif','wb').write(urllib.request.urlopen('https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?'+q,timeout=180).read()); print('dem',os.path.getsize('raw/dem.tif')//1024,'KB',flush=True)
 for n,u,f in L:
     if only and n not in only: continue
     try: layer(n,u,f)

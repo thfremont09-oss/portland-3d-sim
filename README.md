@@ -23,11 +23,20 @@ This is a model, not an official map or a traffic study.
 | `src/rules.js` | Zoning and land-use groups, typical daily traffic pattern |
 | `scripts/` | Downloads and prepares the data |
 | `DESIGN.md` | Colors, type and wording rules |
+| `CLAUDE.md` | Guide for Claude Code |
+| `docs/spec.md` | The full project spec |
 | `docs/code-map.md` | Graphify map of how the code connects |
 
 ## Rebuild the data
 
-Run in this order from the project folder: `fetch.py`, `build.py`, `net.py`, `export.py`, `calibrate.mjs`. The terrain file comes from the USGS 3DEP image service and goes in `raw/dem.tif`. The scripts expect `raw/` and `site/data/` folders.
+    pip install -r scripts/requirements.txt
+    python3 scripts/fetch.py
+    python3 -W ignore scripts/build.py
+    python3 -W ignore scripts/net.py
+    python3 -W ignore scripts/export.py
+    node scripts/calibrate.mjs
+
+Downloads go in `raw/`, which isn't saved in the repo.
 
 ## Data
 
