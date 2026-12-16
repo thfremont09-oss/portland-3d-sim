@@ -1,0 +1,53 @@
+import { Sim, type Trip } from './engine';
+import { Network, type NetworkSpec } from './network';
+
+type In =
+  | { type: 'init'; network: NetworkSpec; dt?: number }
+  | { type: 'trips'; trips: Trip[] }
+  | { type: 'run'; speed: number }
+  | { type: 'pause' };
+
+const FRAME_MS = 100;
+const ctx = self as unknown as DedicatedWorkerGlobalScope;
+
+let sim: Sim | undefined;
+let timer: ReturnType<typeof setInterval> | undefined;
+let due = 0;
+
+function stop() {
+  if (timer !== undefined) clearInterval(timer);
+  timer = undefined;
+}
+
+function post() {
+  if (!sim) return;
+  const data = sim.frame();
+  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data }, [data.buffer]);
+}
+
+ctx.onmessage = (e: MessageEvent<In>) => {
+  const m = e.data;
+  switch (m.type) {
+    case 'init':
+      stop();
+      sim = new Sim(new Network(m.network), m.dt);
+      post();
+      break;
+    case 'trips':
+      sim?.addTrips(m.trips);
+      break;
+    case 'run':
+      stop();
+      due = 0;
+      timer = setInterval(() => {
+        if (!sim) return;
+        due += (m.speed * FRAME_MS) / 1000;
+        while (due >= sim.dt) { sim.step(); due -= sim.dt; }
+        post();
+      }, FRAME_MS);
+      break;
+    case 'pause':
+      stop();
+      break;
+  }
+};

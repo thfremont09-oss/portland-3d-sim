@@ -1,0 +1,25 @@
+name: sim
+
+on:
+  pull_request:
+    paths: ['sim/**', 'contract/**', '.github/workflows/sim.yml']
+  push:
+    branches: [main]
+    paths: ['sim/**', 'contract/**', '.github/workflows/sim.yml']
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sim/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

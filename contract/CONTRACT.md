@@ -1,0 +1,65 @@
+# Contract v0.1 (draft)
+
+Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
+
+## Coordinates
+
+Copied from the world side, `scripts/build.py:8-11`:
+
+```
+LON0, LAT0 = -70.2637, 43.6583
+KX = cos(LAT0) * 111412.84 - 93.5 * cos(3 * LAT0)
+KY = 111132.92 - 559.82 * cos(2 * LAT0)
+x = (lon - LON0) * KX
+z = -(lat - LAT0) * KY
+```
+
+- Meters in every message. The world side's data files use tenths of a meter; this contract does not.
+- +x east, +z south, +y up. The simulation is 2D on x/z; the renderer sets y.
+- Heading: radians, 0 = east, counterclockwise seen from above (pi/2 = north = -z).
+
+## Street network (`network.json`)
+
+Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge IDs.
+
+```
+{
+  "version": "0.1",
+  "nodes":   [{ "id", "x", "z" }],
+  "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
+                "lanes", "speed", "oneway", "name", "defaulted": [field, ...] }],
+  "signals": [{ "node", "offset", "yellow",
+                "phases": [{ "duration", "green": [edge id, ...] }] }]
+}
+```
+
+- `edges` are directed. A two-way street is two edges with the same `base`, the `net.json` edge ID.
+- `points` run from `from` to `to`. Lanes are numbered from the right, 3.2 m wide. A two-way edge's lanes start at the centerline; a one-way edge's lanes are centered on it.
+- `speed` is in m/s. `defaulted` lists the fields filled from defaults by street type.
+- Signals run fixed cycles. A phase lasts `duration` seconds; its last `yellow` seconds are yellow for the listed edges. Edges entering a signal node and listed in no phase are always red.
+
+## Worker messages
+
+Renderer to worker:
+
+| type | fields |
+| --- | --- |
+| `init` | `network` |
+| `trips` | `trips: [{ id, depart, route: [edge id, ...] }]` |
+| `run` | `speed` (simulated seconds per real second) |
+| `pause` | |
+
+Worker to renderer, 10 times a second:
+
+| type | fields |
+| --- | --- |
+| `frame` | `t` (simulated seconds), `count`, `data`: transferred `Float32Array` |
+
+`data` holds 5 floats per car: `id, x, z, heading, base`. `base` is the `net.json` edge ID, for bridge heights. Smoothing between frames is the renderer's job.
+
+## Open decisions
+
+- Edit commands (close, one-way, lanes, speed): format due before week 4.
+- Building IDs: the world side drops OBJECTID and CBL. Demand in week 3 needs one of them kept.
+- `net.json` edge IDs are positions in its list and change whenever `scripts/net.py` reruns. Either each data build gets a version that frames and edits name, or the street data gets stable IDs.
+- Whether a claude.ai-hosted page can start a Web Worker and fetch data from R2.
