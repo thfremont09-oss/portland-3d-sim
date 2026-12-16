@@ -2,6 +2,8 @@
 
 Interactive 3D model of the Portland, Maine peninsula, built from real city and state data. People look up lots, change streets, and see how modeled traffic reroutes. The full goal is in `docs/spec.md`. It is a large, long-term spec, so work on it one piece at a time.
 
+The code lives in the private GitHub repo `thfremont09-oss/portland-3d-sim`. An older copy from December 15, 2026 is in Cloudflare (`default/portland-twin`); don't work from it.
+
 ## Commands
 
 - `npm install`, then `npm run build`: bundles `src/main.js` into `public/app.js`. `public/app.js` is committed, so rebuild it after every change in `src/`.

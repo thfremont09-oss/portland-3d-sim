@@ -40,7 +40,7 @@ Downloads go in `raw/`, which isn't saved in the repo.
 
 ## Data
 
-- City of Portland, Maine GIS and assessor: buildings, lots, zoning (May 1, 2026), historic districts, signals, trees, rail, shoreline. Downloaded December 15, 2026. Property owner names and addresses were not downloaded.
+- City of Portland, Maine GIS and assessor: buildings, lots, zoning (May 1, 2026), historic districts, signals, trees, rail, shoreline. Downloaded December 15, 2026. Owners' names and mailing addresses were not downloaded.
 - MaineDOT: 2025 average daily traffic, lanes, capacity, one-way streets.
 - USGS 3D Elevation Program: terrain.
 - Wikipedia, "List of tallest buildings in Maine": ten building heights.
