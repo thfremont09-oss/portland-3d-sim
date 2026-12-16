@@ -69,13 +69,14 @@ const BRICK = ['#9c5a47', '#a7634e', '#8d4f40', '#b0705a', '#96604e', '#a3715f',
 const SHINGLE = ['#5b5f62', '#4d5255', '#6a6662', '#73695f', '#55606a'].map(rgb), TAR = ['#aaa9a3', '#bdbbb3', '#989a98', '#cbc8be'].map(rgb);
 const pick = (a, r) => a[Math.min(a.length - 1, r * a.length | 0)];
 
-export function makeBuildings(city, parcels, T) {
+// `roofs` holds shapes measured by the 2020 laser scan (scripts/roofs.py). Buildings without one keep an estimated height and shape.
+export function makeBuildings(city, parcels, T, roofs = {}) {
   const m = new Mesh3(), B = [], fam = /FAMILY|BED|ROOMING/;
   city.buildings.forEach((b, bi) => {
-    const [rings, pi, lo, hi, hd, method, floors, gab, tower] = b, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(hd), y0 = dm(lo) - .8, mid = dm(lo + hi) / 2, start = m.count;
+    const [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b, scan = roofs[bi], method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : dm(lo + hi) / 2, start = m.count;
     const outer = pts(rings[0]), house = fam.test(use) || (/CONDOMINIUMS/.test(use) && h < 13), core = p && (/^B-3|IS-FBC|WCZ|B-5/.test(p[10]) || p[12]);
     let col = house ? (use && /THREE|FOUR|5 TO|11 TO|21/.test(use) && r2 < .28 || (p && p[12] && r2 < .45) ? pick(BRICK, r1) : pick(HOUSE, r1)) : /WAREHOUSE|MANUF|AUXIL|TRANSPORT|WHOLES/.test(use) ? pick(SHED, r1) : core && h < 24 && r2 < .72 ? pick(BRICK, r1) : pick(STONE, r1);
-    const roofCol = gab ? pick(SHINGLE, r2) : pick(TAR, r2), kind = h < 4 ? 0 : house ? 1 : /RETAIL|MULTI-USE|HOTEL|COMMERCIAL CONDOS|OFFICE/.test(use) ? 3 : 2;
+    const roofCol = (scan ? scan[2] === 1 : gab) ? pick(SHINGLE, r2) : pick(TAR, r2), kind = h < 4 ? 0 : house ? 1 : /RETAIL|MULTI-USE|HOTEL|COMMERCIAL CONDOS|OFFICE/.test(use) ? 3 : 2;
     const walls = (ring, top, flip) => {
       let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], q = ring[(i + 1) % ring.length]; area += a[0] * q[1] - q[0] * a[1]; }
       const rs = (area > 0) !== !!flip ? ring : ring.slice().reverse();
@@ -87,7 +88,8 @@ export function makeBuildings(city, parcels, T) {
       }
     };
     const NO = [0, 0, -1, 0]; let top = mid + h;
-    if (gab) {
+    if (scan) top = measured(m, scan[3], y0, mid, col, roofCol, pick(SHINGLE, r2), kind + r1 * .9);
+    else if (gab) {
       const R = pts(gab), hw = Math.hypot(R[2][0] - R[1][0], R[2][1] - R[1][1]) / 2, rise = Math.min(3.4, hw * .85), eave = top - rise * .75; walls(R, eave); top = eave + rise;
       const ux = (R[1][0] - R[0][0]), uz = (R[1][1] - R[0][1]), ul = Math.hypot(ux, uz), ex = ux / ul * .35, ez = uz / ul * .35, vx = (R[2][0] - R[1][0]) / (2 * hw) * .35, vz = (R[2][1] - R[1][1]) / (2 * hw) * .35;
       const P = [[R[0][0] - ex - vx, R[0][1] - ez - vz], [R[1][0] + ex - vx, R[1][1] + ez - vz], [R[2][0] + ex + vx, R[2][1] + ez + vz], [R[3][0] - ex + vx, R[3][1] - ez + vz]], g0 = [(P[0][0] + P[3][0]) / 2, (P[0][1] + P[3][1]) / 2], g1 = [(P[1][0] + P[2][0]) / 2, (P[1][1] + P[2][1]) / 2], e = eave - .18;
@@ -101,11 +103,27 @@ export function makeBuildings(city, parcels, T) {
       f.forEach(([a, b, c]) => { const A = all[a], Q = all[b], C = all[c]; (Q[0] - A[0]) * (C[1] - A[1]) - (Q[1] - A[1]) * (C[0] - A[0]) > 0 ? m.tri(base + a, base + c, base + b) : m.tri(base + a, base + b, base + c); });
       if (!house && h > 9) { const cx = outer.reduce((s, p) => s + p[0], 0) / outer.length, cz = outer.reduce((s, p) => s + p[1], 0) / outer.length; let L = 0, an = 0; outer.forEach((a, i) => { const q = outer[(i + 1) % outer.length], l = Math.hypot(q[0] - a[0], q[1] - a[1]); if (l > L) { L = l; an = Math.atan2(q[1] - a[1], q[0] - a[0]); } }); if (inRing(outer, cx, cz)) box(m, cx, top, cz, 5 + r1 * 4, 2.4, 4 + r2 * 3, TAR[3], NO, an); }
     }
-    if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, STONE[2], NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
+    if (scan) { const t = scan[4]; if (t) { const [x, z, w, shaft, tip] = t.map(dm), from = top - 4; box(m, x, from, z, w * 2, shaft - from, w * 2, col, NO, t[5] * Math.PI / 180); if (tip > shaft + 1) cone(m, x, shaft, z, w * 1.05, tip - shaft, roofCol, NO); } }
+    else if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, STONE[2], NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    B.push({ i: bi, p: pi, ring: outer, top, base: mid, h: tower ? dm(tower) : h, method, floors, start, end: m.count, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+    B.push({ i: bi, p: pi, ring: outer, top, base: mid, h: tower && !scan ? dm(tower) : h, method, floors, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
   });
   const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
+}
+// Draw a building from its measured roof pieces. Each piece is [floor, rings]; ring points are x, z, height, wall flag.
+function measured(m, pieces, y0, mid, col, roofCol, slate, kind) {
+  let high = -1e9;
+  for (const [floor, rings] of pieces) {
+    const R = rings.map(r => { const o = []; for (let i = 0; i < r.length; i += 4) o.push([r[i] / 10, r[i + 1] / 10, r[i + 2] / 10, r[i + 3]]); return o; }), from = floor === null ? y0 : floor / 10;
+    R.forEach((r, hole) => r.forEach((p, i) => {
+      if (!p[3]) return; const n = r[(i + 1) % r.length], [a, q] = hole ? [n, p] : [p, n], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < .05) return;
+      const nx = dz / L, nz = -dx / L, v = (s, u, y) => m.v(s[0], y, s[1], nx, 0, nz, col, [u, y - mid, L, kind]), A = v(a, 0, from), B = v(q, L, from), C = v(q, L, q[2]), D = v(a, 0, a[2]); m.tri(A, D, C); m.tri(A, C, B);
+    }));
+    const V = r => r.map(p => new THREE.Vector2(p[0], p[1])), all = R.flat(), N = [0, 0, 0], r = R[0]; r.forEach((a, i) => { const b = r[(i + 1) % r.length]; N[0] += (a[2] - b[2]) * (a[1] + b[1]); N[1] += (a[1] - b[1]) * (a[0] + b[0]); N[2] += (a[0] - b[0]) * (a[2] + b[2]); });
+    const l = Math.hypot(...N) || 1, s = N[1] < 0 ? -1 / l : 1 / l, at = m.count; all.forEach(p => { m.v(p[0], p[2], p[1], N[0] * s, N[1] * s, N[2] * s, Math.abs(N[1] * s) < .985 ? slate : roofCol, [0, 0, -1, 0]); high = Math.max(high, p[2]); });
+    THREE.ShapeUtils.triangulateShape(V(r), R.slice(1).map(V)).forEach(([a, b, c]) => { const A = all[a], Q = all[b], C = all[c]; (Q[0] - A[0]) * (C[1] - A[1]) - (Q[1] - A[1]) * (C[0] - A[0]) > 0 ? m.tri(at + a, at + c, at + b) : m.tri(at + a, at + b, at + c); });
+  }
+  return high;
 }
 function box(m, x, y, z, w, h, d, c, e, an = 0) {
   const C = Math.cos(an), S = Math.sin(an), X = [x - w / 2, x + w / 2], Z = [z - d / 2, z + d / 2], f = (n, q) => { const i = q.map(p => { const a = p[0] - x, b = p[2] - z; return m.v(x + a * C - b * S, p[1], z + a * S + b * C, n[0] * C - n[2] * S, n[1], n[0] * S + n[2] * C, c, e); }); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); };

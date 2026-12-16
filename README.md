@@ -52,7 +52,7 @@ Downloads go in `raw/`, which isn't saved in the repo.
 - City street sign survey, 2017-2018: where parking is allowed. How full it gets is simulated.
 - News reports and Publick meeting summaries: planning issues. Each one links to its sources.
 
-Most building heights are estimates. Click a building to see where its height came from.
+Downtown building heights and roof shapes are measured from a 2020 USGS laser scan. Most others are estimates. Click a building to see where its height came from.
 
 ## Not built yet
 

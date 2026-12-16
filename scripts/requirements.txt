@@ -3,3 +3,5 @@ scipy
 shapely
 tifffile
 imagecodecs
+laspy[lazrs]
+pyproj

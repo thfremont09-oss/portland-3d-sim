@@ -18,6 +18,7 @@ The code lives in the private GitHub repo `thfremont09-oss/portland-3d-sim`. An 
 - `src/games.js`: the "Try a change" panel, Hearts of Pine game days, and the plain-words summary of what a change does
 - `src/parking.js`: street parking. Parked cars join and leave the moving traffic.
 - `src/planning.js`: height limits, allowed uses, planning issues and stand-in buildings
+- `public/data/roofs.json`: measured heights and roof shapes, made by `scripts/roofs.py` from the 2020 USGS laser scan. It goes with `city.json` by building order, so rerun it after `export.py`.
 - `public/data/rules.json`: height limits and uses by zone, plus limits by city lot number, read off the Height Map (page 137 of the land use code, revised August 24, 2026). Kept by hand.
 - `public/data/issues.json`: planning issues that ship with the page, with sources. Kept by hand.
 - `src/city.js`: data files to meshes (hills, buildings, streets, shore)
@@ -38,6 +39,7 @@ Units: metres in code, decimetres in the data files. x is east, y is up, z is so
     python3 -W ignore scripts/export.py
     node scripts/calibrate.mjs
     python3 scripts/parking.py
+    python3 scripts/roofs.py
 
 Downloads go in `raw/`, which is not committed. `fetch.py` needs network access to `gis.portlandmaine.gov`, `arcgisserver.maine.gov`, `services1.arcgis.com` and `elevation.nationalmap.gov`. `build.py` depends on the exact terrain box and size that `fetch.py` asks for.
 
@@ -52,7 +54,9 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 
 ## Known limits
 
-- Heights: ten are published. The rest are estimated from floor counts, homes per lot, assessed value or a typical height. The city's `SQFT` field is lot size, not floor area.
+- Heights: downtown buildings are measured by the 2020 laser scan. Its tile files go in `raw/lidar/` (USGS project ME_SouthCoastal_2020_A20, 16 tiles cover the peninsula). Buildings newer than 2020, or hidden by trees, keep an estimate.
+- `roofs.py` shapes roofs with half the laser points and scores them with the other half. That tests the fit, not the scan. Independent check: the cathedral spire measures 209 ft against a published 204. Some published heights look wrong (One Monument Square: 110 published, about 144 scanned).
+- Elsewhere heights are estimated from floor counts, homes per lot, assessed value or a typical height. The city's `SQFT` field is lot size, not floor area.
 - The traffic model was tuned to the same counts it is compared with, so its R² of 0.97 shows fit, not predictive power. It is weakest on I-295 ramps.
 - It keeps the number of car trips fixed. Nobody switches to the bus, cancels a trip or travels at another time.
 - The hourly pattern is a typical city pattern, not measured in Portland.
