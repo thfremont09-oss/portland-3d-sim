@@ -13,6 +13,7 @@ export interface EdgeSpec {
   oneway: boolean;
   width?: number;
   reversed?: boolean;
+  priority?: number;
   name?: string;
   defaulted?: string[];
 }
@@ -31,12 +32,18 @@ export interface Edge extends EdgeSpec {
   headingIn: number;
   headingOut: number;
   laneWidth: number;
+  priority: number;
+  inAngle: number;
+  outAngle: number;
   signal?: Signal;
 }
 
 export const LANE_WIDTH = 3.2;
 
 const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+
+const TAU = 2 * Math.PI;
+const wrap = (a: number) => ((a % TAU) + TAU) % TAU;
 
 function buildEdge(spec: EdgeSpec): Edge {
   const p = spec.points;
@@ -52,6 +59,9 @@ function buildEdge(spec: EdgeSpec): Edge {
     length: cum[cum.length - 1]!,
     headingIn: heading(p[0]!, p[1]!),
     headingOut: heading(p[p.length - 2]!, p[p.length - 1]!),
+    priority: spec.priority ?? 0,
+    inAngle: wrap(heading(p[p.length - 2]!, p[p.length - 1]!) + Math.PI),
+    outAngle: wrap(heading(p[0]!, p[1]!)),
     laneWidth: spec.width ? Math.min(LANE_WIDTH, spec.width / (spec.oneway ? spec.lanes : 2 * spec.lanes)) : LANE_WIDTH,
   };
 }
@@ -59,6 +69,7 @@ function buildEdge(spec: EdgeSpec): Edge {
 export class Network {
   readonly edges = new Map<number, Edge>();
   readonly out = new Map<number, Edge[]>();
+  readonly into = new Map<number, Edge[]>();
 
   constructor(readonly spec: NetworkSpec) {
     for (const e of spec.edges) {
@@ -67,6 +78,9 @@ export class Network {
       const list = this.out.get(e.from) ?? [];
       list.push(edge);
       this.out.set(e.from, list);
+      const inList = this.into.get(e.to) ?? [];
+      inList.push(edge);
+      this.into.set(e.to, inList);
     }
     for (const s of spec.signals) {
       const signal: Signal = { ...s, cycle: s.phases.reduce((t, ph) => t + ph.duration, 0) };
@@ -100,4 +114,18 @@ export function turnBetween(a: Edge, b: Edge): Turn {
   if (d > 0.5) return 'left';
   if (d < -0.5) return 'right';
   return 'straight';
+}
+
+const SIDE = 0.05;
+
+function between(x: number, from: number, to: number): boolean {
+  const span = wrap(to - from), d = wrap(x - from);
+  return d > 0 && d < span;
+}
+
+export function conflicts(aIn: Edge, aOut: Edge, bIn: Edge, bOut: Edge): boolean {
+  if (aIn.id === bIn.id) return false;
+  if (aOut.id === bOut.id) return true;
+  const p = wrap(aIn.inAngle + SIDE), q = wrap(aOut.outAngle - SIDE);
+  return between(wrap(bIn.inAngle + SIDE), p, q) !== between(wrap(bOut.outAngle - SIDE), p, q);
 }

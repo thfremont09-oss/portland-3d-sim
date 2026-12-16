@@ -5,7 +5,7 @@ import { toSpec, type TwinGraph, type TwinNet } from '../src/twin';
 const net: TwinNet = {
   nodes: [[0, 0], [1000, 0], [1000, -1000], [2000, 0]],
   edges: [
-    { P: [[0, 0], [100, 0]], sp: 25, w: 10 },
+    { P: [[0, 0], [100, 0]], sp: 25, w: 10, cls: 'Minor Arterial' },
     { P: [[100, 0], [100, -100]], sp: 30, w: 6 },
     { P: [[100, 0], [200, 0]], sp: 25, w: 10 },
   ],
@@ -25,6 +25,7 @@ describe('world-side graph to engine network', () => {
     expect(spec.edges[1]!.points).toEqual([[100, 0], [0, 0]]);
     expect(spec.edges[0]!.speed).toBeCloseTo(11.176);
     expect(spec.edges.map((e) => e.oneway)).toEqual([false, false, true, true]);
+    expect(spec.edges.map((e) => e.priority)).toEqual([3, 3, 1, 1]);
   });
 
   it('converts node positions from tenths of a meter', () => {

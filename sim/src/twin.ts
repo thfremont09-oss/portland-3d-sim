@@ -10,7 +10,7 @@ export interface TwinGraph {
   lanes: ArrayLike<number>;
 }
 
-export interface TwinEdge { P: Point[]; sp: number; w: number }
+export interface TwinEdge { P: Point[]; sp: number; w: number; cls?: string }
 
 export interface TwinNet { nodes: [number, number][]; edges: TwinEdge[]; signals: number[] }
 
@@ -21,6 +21,10 @@ const CYCLE = 52;
 const YELLOW = 3;
 const NODE_OFFSET = 7.3;
 const GRID_TURN = 0.75;
+const PRIORITY: Record<string, number> = {
+  Interstate: 5, 'Other Freeway or Expressway': 5, 'Other Principal Arterial': 4,
+  'Minor Arterial': 3, 'Major Collector': 2, Local: 1,
+};
 
 export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): NetworkSpec {
   const inDeg = new Uint8Array(g.n);
@@ -33,7 +37,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): Ne
     const p = points[points.length - 1]!, q = points[points.length - 2]!;
     edges.push({
       id: a, base, from: g.from[a]!, to: g.to[a]!, points, lanes: g.lanes[a]!,
-      speed: e.sp * MPH, oneway: !both?.[base], width: e.w, reversed: !forward,
+      speed: e.sp * MPH, oneway: !both?.[base], width: e.w, reversed: !forward, priority: PRIORITY[e.cls ?? ''] ?? 1,
     });
     phase.push(Math.abs(Math.sin(Math.atan2(p[1] - q[1], p[0] - q[0]) + GRID_TURN)) > Math.SQRT1_2 ? 1 : 0);
   }
@@ -44,7 +48,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): Ne
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  return { version: '0.2', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  return { version: '0.3', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
 }
 
 export class RouteSampler {

@@ -52,3 +52,21 @@ export function grid(n: number, spacing: number) {
   const spec: NetworkSpec = { version: '0.1', nodes, edges, signals };
   return { spec, route };
 }
+
+export const ARM = { N: [0, -100], E: [100, 0], S: [0, 100], W: [-100, 0] } as const;
+export type Arm = keyof typeof ARM;
+export const IN: Record<Arm, number> = { N: 1, E: 2, S: 3, W: 4 };
+export const OUT: Record<Arm, number> = { N: 11, E: 12, S: 13, W: 14 };
+
+export function cross(priority: Partial<Record<Arm, number>> = {}, signal?: SignalSpec['phases']): NetworkSpec {
+  const arms = Object.keys(ARM) as Arm[];
+  const nodes = [{ id: 0, x: 0, z: 0 }, ...arms.map((a, i) => ({ id: i + 1, x: ARM[a][0], z: ARM[a][1] }))];
+  const edges: EdgeSpec[] = arms.flatMap((a, i) => {
+    const far: [number, number] = [ARM[a][0], ARM[a][1]];
+    return [
+      { id: IN[a], base: i + 1, from: i + 1, to: 0, points: [far, [0, 0]], lanes: 1, speed: 11, oneway: false, priority: priority[a] ?? 1 },
+      { id: OUT[a], base: i + 1, from: 0, to: i + 1, points: [[0, 0], far], lanes: 1, speed: 11, oneway: false, priority: priority[a] ?? 1 },
+    ];
+  });
+  return { version: '0.3', nodes, edges, signals: signal ? [{ node: 0, offset: 0, yellow: 3, phases: signal }] : [] };
+}

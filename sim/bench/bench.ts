@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign } from '../../src/sim.js';
-import { CAR, Sim } from '../src/engine';
+import { CAR, Sim, YIELD } from '../src/engine';
 import { Network, type Point } from '../src/network';
 import { RouteSampler, toSpec, type TwinNet } from '../src/twin';
 
@@ -69,6 +69,7 @@ function run(target: number) {
   };
   for (let i = 0; i < WARM_S / DT; i++) tick();
   let onRoad = 0, stepMs = 0;
+  sim.blocked = 0;
   const steps = MEASURE_S / DT;
   finished = 0;
   stuck = 0;
@@ -84,7 +85,7 @@ function run(target: number) {
   const msPerSimSecond = stepMs / MEASURE_S;
   return {
     target, placed, onRoad: Math.round(onRoad / steps), msPerSimSecond,
-    realtime: 1000 / msPerSimSecond, frameMs, finished, stuck,
+    realtime: 1000 / msPerSimSecond, frameMs, finished, stuck, blocked: sim.blocked,
   };
 }
 
@@ -93,9 +94,15 @@ console.log(`Machine: ${cpu}, ${os.cpus().length} cores, Node ${process.version}
 console.log(`Network: ${net.edges.size} directed links, ${spec.signals.length} signals, room for about ${Math.round(jam)} cars bumper to bumper`);
 console.log(`Traffic model (14 iterations): ${assignMs.toFixed(0)} ms`);
 console.log(`Warm-up ${WARM_S} s, then ${MEASURE_S} simulated seconds measured, step ${DT} s\n`);
-console.log('| Target | Placed | Avg on road | ms per sim second | x real time | frame() ms | Trips finished | Removed as stuck |');
-console.log('| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
-for (const n of SIZES) {
-  const r = run(n);
-  console.log(`| ${r.target} | ${r.placed} | ${r.onRoad} | ${r.msPerSimSecond.toFixed(2)} | ${r.realtime.toFixed(0)} | ${r.frameMs.toFixed(2)} | ${r.finished} | ${r.stuck} |`);
+const lookahead = YIELD.lookahead;
+for (const yielding of [true, false]) {
+  YIELD.lookahead = yielding ? lookahead : 0;
+  console.log(`\nIntersection yielding ${yielding ? 'on' : 'off'}\n`);
+  console.log('| Target | Placed | Avg on road | ms per sim second | x real time | frame() ms | Trips finished | Removed as stuck | Stopped dead at a full street |');
+  console.log('| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+  for (const n of SIZES) {
+    const r = run(n);
+    console.log(`| ${r.target} | ${r.placed} | ${r.onRoad} | ${r.msPerSimSecond.toFixed(2)} | ${r.realtime.toFixed(0)} | ${r.frameMs.toFixed(2)} | ${r.finished} | ${r.stuck} | ${r.blocked} |`);
+  }
 }
+YIELD.lookahead = lookahead;

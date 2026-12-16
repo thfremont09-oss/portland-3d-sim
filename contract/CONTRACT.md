@@ -1,4 +1,4 @@
-# Contract v0.2 (draft)
+# Contract v0.3 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,10 +24,10 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.2",
+  "version": "0.3",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
-                "lanes", "speed", "oneway", "width", "reversed", "name", "defaulted": [field, ...] }],
+                "lanes", "speed", "oneway", "width", "reversed", "priority", "name", "defaulted": [field, ...] }],
   "signals": [{ "node", "offset", "yellow",
                 "phases": [{ "duration", "green": [edge id, ...] }] }]
 }
@@ -36,6 +36,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 - `edges` are directed. A two-way street is two edges with the same `base`, the `net.json` edge ID.
 - `points` run from `from` to `to`. Lanes are numbered from the right, 3.2 m wide. A two-way edge's lanes start at the centerline; a one-way edge's lanes are centered on it.
 - `width` (optional) is the drawn width of the whole street in meters; lanes narrow to fit it, up to 3.2 m. `reversed` is true when `points` run opposite to the `net.json` street's points.
+- `priority` (optional, default 0): higher means the street has right of way at intersections without signals. Built from road class: interstate 5, principal arterial 4, minor arterial 3, major collector 2, local 1. Equal priority means first come, first served; within the same priority, left turns yield. Traffic drives on the right.
 - `speed` is in m/s. `defaulted` lists the fields filled from defaults by street type.
 - Signals run fixed cycles. A phase lasts `duration` seconds; its last `yellow` seconds are yellow for the listed edges. Edges entering a signal node and listed in no phase are always red.
 
