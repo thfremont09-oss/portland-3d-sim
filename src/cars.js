@@ -25,7 +25,9 @@ export class Cars {
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
     this.g = g; this.res = res; this.routes = new RouteSampler(g, zones, od, res);
-    this.sim = new Sim(new Network(toSpec(g, this.net, this.both, res.v)), DT); this.due = 0; this.info.clear(); this.setLevel(this.level ?? 1, true);
+    const old = this.sim; this.sim = new Sim(new Network(toSpec(g, this.net, this.both, res.v)), DT);
+    if (old) { this.edit = this.sim.carryOver(old); for (const id of this.info.keys()) if (!this.sim.byId.has(id)) this.info.delete(id); } else { this.due = 0; this.info.clear(); }
+    this.setLevel(this.level ?? 1, true);
   }
   setLevel(level) {
     this.level = level; const { g, res, sim } = this; if (!g) return; let onRoad = 0;

@@ -1,4 +1,5 @@
 import { allowedLanes, conflicts, laneOffset, Network, pointAt, turnBetween, type Edge } from './network';
+import { Router } from './router';
 import { lightFor, shouldStop } from './signal';
 
 export interface Trip { id: number; depart: number; route: number[]; speedFactor?: number }
@@ -126,7 +127,7 @@ export class Sim {
     return out;
   }
 
-  place(id: number, routeIds: number[], idx: number, s: number, v: number, lane?: number, speedFactor = 1): boolean {
+  place(id: number, routeIds: number[], idx: number, s: number, v: number, lane?: number, speedFactor = 1, room = CAR.length + CAR.minGap): boolean {
     if (this.byId.has(id)) return false;
     const route = routeIds.map((r) => this.net.edge(r));
     const edge = route[idx];
@@ -135,7 +136,6 @@ export class Sim {
     if (l < 0 || l >= edge.totalLanes || (l === edge.bayLane && s < edge.bayStart)) return false;
     const list = this.lanes.get(edge.id)![l]!;
     const i = this.slot(list, s);
-    const room = CAR.length + CAR.minGap;
     const ahead = list[i - 1], behind = list[i];
     if ((ahead && ahead.s - s < room) || (behind && s - behind.s < room)) return false;
     list.splice(i, 0, this.car(id, this.t, route, idx, l, s, Math.min(v, edge.speed * speedFactor), speedFactor));
@@ -150,6 +150,37 @@ export class Sim {
     this.byId.delete(id);
     this.count--;
     return c;
+  }
+
+  carryOver(from: Sim): { kept: number; rerouted: number; dropped: number } {
+    const key = (e: Edge) => `${e.base}:${e.from}:${e.to}`;
+    const now = new Map<string, Edge>();
+    for (const e of this.net.edges.values()) now.set(key(e), e);
+    const router = new Router(this.net);
+    this.t = from.t;
+    let kept = 0, rerouted = 0, dropped = 0;
+    const cars = [...from.byId.values()].sort((a, b) => b.s - a.s);
+    for (const c of cars) {
+      const here = now.get(key(c.route[c.idx]!));
+      if (!here) { dropped++; continue; }
+      const rest = c.route.slice(c.idx + 1).map((e) => now.get(key(e)));
+      let route: number[] | null = [here.id, ...rest.map((e) => e?.id ?? -1)];
+      const intact = rest.every((e, i) => e && e.from === (i ? rest[i - 1]! : here).to);
+      if (!intact) {
+        const dest = c.route[c.route.length - 1]!.to;
+        const tail = router.path(here.to, dest);
+        route = tail ? [here.id, ...tail] : null;
+      }
+      if (!route) { dropped++; continue; }
+      const lane = Math.min(c.lane, here.totalLanes - 1);
+      const ok = this.place(c.id, route, 0, Math.min(c.s, here.length), c.v, lane === here.bayLane && c.s < here.bayStart ? 0 : lane, c.speedFactor, CAR.length);
+      if (!ok) { dropped++; continue; }
+      const car = this.byId.get(c.id)!;
+      car.depart = c.depart;
+      if (intact) kept++;
+      else rerouted++;
+    }
+    return { kept, rerouted, dropped };
   }
 
   laneOn(edge: Edge, after?: Edge): number {
