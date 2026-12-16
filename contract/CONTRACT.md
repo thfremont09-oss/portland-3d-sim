@@ -1,4 +1,4 @@
-# Contract v0.1 (draft)
+# Contract v0.2 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,10 +24,10 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.1",
+  "version": "0.2",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
-                "lanes", "speed", "oneway", "name", "defaulted": [field, ...] }],
+                "lanes", "speed", "oneway", "width", "reversed", "name", "defaulted": [field, ...] }],
   "signals": [{ "node", "offset", "yellow",
                 "phases": [{ "duration", "green": [edge id, ...] }] }]
 }
@@ -35,6 +35,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 - `edges` are directed. A two-way street is two edges with the same `base`, the `net.json` edge ID.
 - `points` run from `from` to `to`. Lanes are numbered from the right, 3.2 m wide. A two-way edge's lanes start at the centerline; a one-way edge's lanes are centered on it.
+- `width` (optional) is the drawn width of the whole street in meters; lanes narrow to fit it, up to 3.2 m. `reversed` is true when `points` run opposite to the `net.json` street's points.
 - `speed` is in m/s. `defaulted` lists the fields filled from defaults by street type.
 - Signals run fixed cycles. A phase lasts `duration` seconds; its last `yellow` seconds are yellow for the listed edges. Edges entering a signal node and listed in no phase are always red.
 
@@ -55,7 +56,7 @@ Worker to renderer, 10 times a second:
 | --- | --- |
 | `frame` | `t` (simulated seconds), `count`, `data`: transferred `Float32Array` |
 
-`data` holds 5 floats per car: `id, x, z, heading, base`. `base` is the `net.json` edge ID, for bridge heights. Smoothing between frames is the renderer's job.
+`data` holds 6 floats per car: `id, x, z, heading, base, s`. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
 
 ## Open decisions
 

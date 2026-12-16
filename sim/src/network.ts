@@ -11,6 +11,8 @@ export interface EdgeSpec {
   lanes: number;
   speed: number;
   oneway: boolean;
+  width?: number;
+  reversed?: boolean;
   name?: string;
   defaulted?: string[];
 }
@@ -28,6 +30,7 @@ export interface Edge extends EdgeSpec {
   cum: number[];
   headingIn: number;
   headingOut: number;
+  laneWidth: number;
   signal?: Signal;
 }
 
@@ -49,6 +52,7 @@ function buildEdge(spec: EdgeSpec): Edge {
     length: cum[cum.length - 1]!,
     headingIn: heading(p[0]!, p[1]!),
     headingOut: heading(p[p.length - 2]!, p[p.length - 1]!),
+    laneWidth: spec.width ? Math.min(LANE_WIDTH, spec.width / (spec.oneway ? spec.lanes : 2 * spec.lanes)) : LANE_WIDTH,
   };
 }
 
