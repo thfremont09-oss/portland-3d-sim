@@ -118,10 +118,13 @@ Worker to renderer, 10 times a second:
 
 `data` holds 6 floats per car: `id, x, z, heading, base, s`. `x, z` are the middle of the car's front and include its lane; its body runs its kind's length back along `heading`. They move smoothly between lanes during a lane change or a ramp merge; `heading` turns into the move. While a car crosses a node, `x, z` follow its turning path and `base, s` stay at the end of the street it came from. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
 
+## Decided
+
+- Frames keep sending each vehicle's front. The page draws each model half its kind's length behind `x, z`, so a 12 m bus doesn't draw into the vehicle ahead. Until the page does that, `drawnOverlaps` checks what the page draws today and `bodyOverlaps` checks where vehicles really are.
+
 ## Open decisions
 
 - Building IDs: the world side drops OBJECTID and CBL. Demand in week 3 needs one of them kept.
 - `net.json` edge IDs are positions in its list and change whenever `scripts/net.py` reruns. Either each data build gets a version that frames and edits name, or the street data gets stable IDs.
 - Whether a claude.ai-hosted page can start a Web Worker and fetch data from R2.
-- The page centers each car model on `x, z`, so a model sits half its length ahead of where the engine has it. For a 12 m bus that draws 6 m into the vehicle ahead. Either the page moves each model back half its kind's length, or frames send the middle instead of the front.
 - SUMO's comfortable braking for buses and trucks (4.0 m/s²) is harder than our car's (2.5 m/s²). A bus with standing riders likely brakes more gently; a measured or cited number should replace it before bus results are shown.

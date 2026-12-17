@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DAY, KINDS, Sim, STOP } from '../src/engine';
 import { Network, type NetworkSpec } from '../src/network';
-import { drawnOverlaps } from './fixtures';
+import { bodyOverlaps } from './fixtures';
 
 function road(lanes: number): NetworkSpec {
   return {
@@ -19,7 +19,7 @@ const spaced = (sim: Sim) => {
   for (const lanes of sim.lanes.values()) for (const l of lanes) for (let i = 1; i < l.length; i++) {
     expect(l[i - 1]!.s - l[i]!.s).toBeGreaterThanOrEqual(KINDS[l[i - 1]!.kind].length - 1e-6);
   }
-  expect(drawnOverlaps(sim)).toEqual([]);
+  expect(bodyOverlaps(sim)).toEqual([]);
 };
 
 function ride(onStop?: Sim['onStop']) {

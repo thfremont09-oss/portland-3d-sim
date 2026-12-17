@@ -86,11 +86,11 @@ const apart = (a: [number, number][], b: [number, number][]) => {
   return false;
 };
 
-export function drawnOverlaps(sim: Sim): [number, number][] {
+function overlaps(sim: Sim, shift: number): [number, number][] {
   const f = sim.frame(0), n = f.length / FRAME_STRIDE, out: [number, number][] = [];
   const len = Array.from({ length: n }, (_, i) => KINDS[sim.byId.get(f[i * FRAME_STRIDE]!)!.kind].length);
   const mid = Array.from({ length: n }, (_, i) => {
-    const h = f[i * FRAME_STRIDE + 3]!, back = len[i]! / 2;
+    const h = f[i * FRAME_STRIDE + 3]!, back = len[i]! / 2 * shift;
     return [f[i * FRAME_STRIDE + 1]! - Math.cos(h) * back, f[i * FRAME_STRIDE + 2]! + Math.sin(h) * back] as const;
   });
   const boxes = mid.map(([x, z], i) => corners(x, z, f[i * FRAME_STRIDE + 3]!, len[i]! / 2 - 0.05));
@@ -101,3 +101,6 @@ export function drawnOverlaps(sim: Sim): [number, number][] {
   }
   return out;
 }
+
+export const drawnOverlaps = (sim: Sim) => overlaps(sim, 0);
+export const bodyOverlaps = (sim: Sim) => overlaps(sim, 1);
