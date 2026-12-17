@@ -14,6 +14,8 @@ export interface Results {
   shareStopped: number;
   vehicleMiles: number;
   onRoad: number;
+  detours: number;
+  gaveUp: number;
   streets: StreetResult[];
   busiest: StreetResult[];
   queues: StreetResult[];
@@ -30,6 +32,7 @@ export function summarize(sim: Sim, seconds: number, top = 10): Results {
   for (const [id, st] of sim.stats) {
     meters += st.meters;
     const e = sim.net.edge(id);
+    if (e.connector) continue;
     const r = byBase.get(e.base) ?? { base: e.base, name: e.name, perHour: 0, maxQueue: 0, delayPerCar: 0, delay: 0, out: 0 };
     r.out += st.out;
     r.delay += st.delay;
@@ -48,6 +51,8 @@ export function summarize(sim: Sim, seconds: number, top = 10): Results {
     shareStopped: time ? stopped / time : 0,
     vehicleMiles: meters / MILE,
     onRoad: sim.count,
+    detours: sim.detours,
+    gaveUp: sim.gaveUp,
     streets,
     busiest: rank('perHour'),
     queues: rank('maxQueue'),
@@ -85,6 +90,8 @@ export function compare(before: NetworkSpec, after: NetworkSpec, trips: Trip[], 
     sim.addTrips(list);
     sim.run(warm);
     sim.finished.length = 0;
+    sim.detours = 0;
+    sim.gaveUp = 0;
     for (const st of sim.stats.values()) { st.meters = 0; st.delay = 0; st.out = 0; st.maxQueue = 0; }
     sim.run(seconds);
     return summarize(sim, seconds);

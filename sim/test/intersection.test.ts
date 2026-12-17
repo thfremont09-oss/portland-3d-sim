@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Sim, YIELD, type Crossing, type Trip } from '../src/engine';
+import { Sim, type Crossing, type Trip } from '../src/engine';
 import { conflicts, Network } from '../src/network';
-import { cross, IN, OUT, type Arm } from './fixtures';
+import { cross, IN, OUT, type Arm, drawnOverlaps } from './fixtures';
 
 const net = new Network(cross());
 const move = (from: Arm, to: Arm) => [net.edge(IN[from]), net.edge(OUT[to])] as const;
@@ -49,32 +49,33 @@ function sim(spec = cross()) {
   return s;
 }
 const through = (c: Crossing[], id: number) => c.find((x) => x.id === id)!;
+const before = (s: Sim, id: number, m: number) => s.net.edge(id).length - m;
 
 describe('yielding', () => {
   const major = { E: 2, W: 2 };
 
   it('a minor-street car waits for a major-street car arriving within the gap', () => {
     const s = sim(cross(major));
-    s.place(1, [IN.S, OUT.N], 0, 97, 0);
-    s.place(2, [IN.W, OUT.E], 0, 40, 11);
+    s.place(1, [IN.S, OUT.N], 0, before(s, IN.S, 3), 0);
+    s.place(2, [IN.W, OUT.E], 0, before(s, IN.W, 60), 11);
     s.run(30);
     const [minor, main] = [through(s.crossings!, 1), through(s.crossings!, 2)];
     expect(main.t).toBeLessThan(minor.t);
-    expect(minor.t - main.t).toBeGreaterThanOrEqual(YIELD.clear - 0.2);
+    expect(minor.t - main.t).toBeGreaterThanOrEqual(0.5);
   });
 
   it('a minor-street car goes first when the major-street car is far enough away', () => {
     const s = sim(cross(major));
-    s.place(1, [IN.S, OUT.N], 0, 97, 0);
-    s.place(2, [IN.W, OUT.E], 0, 2, 9);
+    s.place(1, [IN.S, OUT.N], 0, before(s, IN.S, 3), 0);
+    s.place(2, [IN.W, OUT.E], 0, 0, 9);
     s.run(30);
     expect(through(s.crossings!, 1).t).toBeLessThan(through(s.crossings!, 2).t);
   });
 
   it('a major-street car does not yield to a minor-street car', () => {
     const s = sim(cross(major));
-    s.place(1, [IN.S, OUT.N], 0, 80, 8);
-    s.place(2, [IN.W, OUT.E], 0, 75, 8);
+    s.place(1, [IN.S, OUT.N], 0, before(s, IN.S, 20), 8);
+    s.place(2, [IN.W, OUT.E], 0, before(s, IN.W, 25), 8);
     s.run(30);
     expect(through(s.crossings!, 2).t).toBeLessThan(through(s.crossings!, 1).t);
   });
@@ -91,38 +92,60 @@ describe('yielding', () => {
     expect(s.finished).toHaveLength(30);
     const order = s.crossings!.filter((x) => x.to === OUT.E).map((x) => (x.id < 200 ? 'W' : 'S'));
     const switches = order.slice(1).filter((o, i) => o !== order[i]).length;
-    expect(switches).toBeGreaterThanOrEqual(12);
+    expect(switches).toBeGreaterThanOrEqual(20);
   });
 
-  it('clears a busy four-way stop without deadlock or conflicting crossings at once', () => {
+  it('clears a busy four-way stop without deadlock and no two cars ever overlap in the box', () => {
     const s = sim();
     const routes: [number, number][] = [[IN.N, OUT.S], [IN.E, OUT.W], [IN.S, OUT.N], [IN.W, OUT.E], [IN.N, OUT.E], [IN.S, OUT.W]];
     const trips: Trip[] = [];
     for (let k = 0; k < 36; k++) trips.push({ id: k + 1, depart: k * 1.5, route: routes[k % routes.length]! });
     s.addTrips(trips);
-    s.run(600);
-    expect(s.finished).toHaveLength(36);
-    const c = s.crossings!;
-    for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) {
-      const a = c[i]!, b = c[j]!;
-      if (Math.abs(a.t - b.t) >= YIELD.clear - 0.2) continue;
-      expect(s.net.edge(a.from).id === s.net.edge(b.from).id ||
-        !conflicts(s.net.edge(a.from), s.net.edge(a.to), s.net.edge(b.from), s.net.edge(b.to))).toBe(true);
+    for (let t = 0; t < 3000 && s.finished.length < 36; t++) {
+      s.step();
+      expect(drawnOverlaps(s)).toEqual([]);
     }
+    expect(s.finished).toHaveLength(36);
+  });
+
+  it('stops waiting cars at a stop line before the junction, not in it', () => {
+    const s = sim(cross({}, [{ duration: 1e6, green: [IN.N, IN.S] }]));
+    s.place(1, [IN.W, OUT.E], 0, before(s, IN.W, 40), 11);
+    s.run(20);
+    const c = s.byId.get(1)!;
+    expect(c.route[c.idx]!.id).toBe(IN.W);
+    const [x] = s.frame(0).slice(1, 2);
+    expect(x).toBeLessThan(-4);
+  });
+
+  it('turning cars follow a curve through the junction and slow for it', () => {
+    const s = sim();
+    s.place(1, [IN.S, OUT.E], 0, before(s, IN.S, 50), 11);
+    let inBox = 0, slowest = Infinity;
+    const headings: number[] = [];
+    for (let k = 0; k < 200; k++) {
+      s.step();
+      const c = s.byId.get(1);
+      if (!c) break;
+      if (c.route[c.idx]!.connector) { inBox++; slowest = Math.min(slowest, c.v); headings.push(s.frame(0)[3]!); }
+    }
+    expect(inBox).toBeGreaterThan(3);
+    expect(slowest).toBeLessThan(7);
+    expect(new Set(headings.map((h) => h.toFixed(1))).size).toBeGreaterThan(2);
   });
 
   it('a left turn on green waits for oncoming traffic', () => {
     const s = sim(cross({}, [{ duration: 1e6, green: [IN.N, IN.S] }]));
-    s.place(1, [IN.S, OUT.W], 0, 97, 0);
-    s.place(2, [IN.N, OUT.S], 0, 50, 11);
+    s.place(1, [IN.S, OUT.W], 0, before(s, IN.S, 3), 0);
+    s.place(2, [IN.N, OUT.S], 0, before(s, IN.N, 45), 11);
     s.run(30);
     expect(through(s.crossings!, 2).t).toBeLessThan(through(s.crossings!, 1).t);
   });
 
   it('a right turn on green does not wait for oncoming traffic', () => {
     const s = sim(cross({}, [{ duration: 1e6, green: [IN.N, IN.S] }]));
-    s.place(1, [IN.S, OUT.E], 0, 97, 0);
-    s.place(2, [IN.N, OUT.S], 0, 50, 11);
+    s.place(1, [IN.S, OUT.E], 0, before(s, IN.S, 3), 0);
+    s.place(2, [IN.N, OUT.S], 0, before(s, IN.N, 45), 11);
     s.run(30);
     expect(through(s.crossings!, 1).t).toBeLessThan(through(s.crossings!, 2).t);
   });

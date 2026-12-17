@@ -4,6 +4,7 @@ import { buildGraph, assign } from '../../src/sim.js';
 import { type Trip } from '../src/engine';
 import { compare, type Results } from '../src/metrics';
 import { type Point } from '../src/network';
+import { Network } from '../src/network';
 import { RouteSampler, toSpec, type TwinNet } from '../src/twin';
 
 const STREET = process.argv[3] ?? 'Commercial St';
@@ -41,7 +42,7 @@ const closed = new Set<number>(raw.edges.flatMap((e: { n: string }, i: number) =
 const base = await network(new Set());
 const edited = await network(closed);
 const perHour = od.reduce((a, b) => a + b, 0);
-const sampler = new RouteSampler(base.g, raw.zones, od, base.res);
+const sampler = new RouteSampler(base.g, raw.zones, od, base.res, new Network(base.spec));
 const rand = mulberry32(7);
 const trips: Trip[] = [];
 const total = Math.round((perHour * (WARM + MEASURE)) / 3600);
