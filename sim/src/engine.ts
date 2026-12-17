@@ -36,7 +36,7 @@ interface Candidate { c: Car; from: Edge; to: Edge; lane: number; eta: number; c
 
 interface Reservation { from: Edge; to: Edge; lane: number; at: number }
 
-export const CAR = { length: 4.5, minGap: 2, headway: 1.2, accel: 1.5, comfortDecel: 2.5, maxDecel: 9 };
+export const CAR = { length: 4.5, minGap: 1.5, headway: 1.0, accel: 2.5, comfortDecel: 2.5, maxDecel: 9 };
 
 export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, clear: 1.5, clearMerge: 0.8, commitDecel: 4 };
 
@@ -48,6 +48,8 @@ export const LANES = {
 export const FRAME_STRIDE = 6;
 
 export const SLOW = 0.5;
+
+export const JAM = { teleport: 180, every: 25 };
 
 function idm(v: number, v0: number, gap: number, dv: number): number {
   const { accel, comfortDecel, minGap, headway, maxDecel } = CAR;
@@ -72,6 +74,8 @@ export class Sim {
   readonly lanes = new Map<number, Car[][]>();
   readonly byId = new Map<number, Car>();
   readonly stats = new Map<number, EdgeStats>();
+  teleports = 0;
+  jammedOut = 0;
   crossings: Crossing[] | null = null;
   private steps = 0;
   private pending: Trip[] = [];
@@ -109,6 +113,7 @@ export class Sim {
     this.accelerate();
     this.move();
     this.transfer();
+    if (this.steps % JAM.every === 0) this.unjam();
     this.t += this.dt;
     this.steps++;
   }
@@ -423,6 +428,34 @@ export class Sim {
           lead = c;
         }
         if (queue > st.maxQueue) st.maxQueue = queue;
+      }
+    }
+  }
+
+  private unjam() {
+    for (const [id, lanes] of this.lanes) {
+      for (const list of lanes) {
+        const c = list[0];
+        if (!c || c.stuck < JAM.teleport || c.idx === c.route.length - 1) continue;
+        list.shift();
+        this.stats.get(id)!.out++;
+        this.teleports++;
+        let placed = false;
+        for (let k = c.idx + 1; k < c.route.length && !placed; k++) {
+          const e = c.route[k]!;
+          const lane = this.laneOn(e, c.route[k + 1]);
+          const target = this.lanes.get(e.id)![lane]!;
+          const rear = target[target.length - 1];
+          if (rear && rear.s < CAR.length + CAR.minGap) continue;
+          Object.assign(c, { idx: k, lane, from: lane, s: 0, v: 0, a: 0, stuck: 0, change: 0, hold: false, yield: false, waitingFor: WAIT.none });
+          target.push(c);
+          placed = true;
+        }
+        if (!placed) {
+          this.byId.delete(c.id);
+          this.count--;
+          this.jammedOut++;
+        }
       }
     }
   }

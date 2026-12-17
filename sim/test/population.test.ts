@@ -26,7 +26,7 @@ describe('population', () => {
     const net = new Network(grid(4, 100).spec);
     const morning = commuteTrips(people, net, 7 * 3600, 9 * 3600);
     expect(morning.trips.map((t) => t.id)).toEqual([1, 3]);
-    expect(morning.byMode).toEqual({ drive: 2, transit: 1, home: 1 });
+    expect(morning.byMode).toEqual({ drive: 2, transit: 1 });
     expect(morning.trips[0]!.depart).toBe(27000 - 7 * 3600);
     for (const t of morning.trips) {
       for (let i = 1; i < t.route.length; i++) expect(net.edge(t.route[i - 1]!).to).toBe(net.edge(t.route[i]!).from);

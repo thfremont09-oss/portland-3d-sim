@@ -111,6 +111,15 @@ class Tests(unittest.TestCase):
         for r in inbound:
             self.assertGreater(r[2], 425 * 6)
 
+    def test_one_way_gates_only_serve_their_direction(self):
+        n = net()
+        n['edges'][0].update(lf=0, lb=1)
+        workers = [('drive', 1, (420, 425), 20, 40)]
+        coords = {'in': (150, 0), 'west': (-30000, 0)}
+        rows = decode(B.build(n, SQUARE, iter([('west', 'in', 30), ('in', 'west', 30)]), coords, (0, 0), workers, [1]))
+        self.assertNotIn(0, {r[0] for r in rows if r[1] == 4})
+        self.assertEqual({r[1] for r in rows if r[0] == 4}, {0})
+
     def test_carpool_riders_drive_in_proportion(self):
         workers = [('drive', 4, (420, 425), 20, 40)]
         coords = {'a': (-150, 0), 'b': (150, 0)}

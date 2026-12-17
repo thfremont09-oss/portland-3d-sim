@@ -1,5 +1,5 @@
 import type { Trip } from './engine';
-import type { Network } from './network';
+import type { Edge, Network } from './network';
 import { Router } from './router';
 
 export interface PopulationFile {
@@ -30,17 +30,27 @@ export function decodePopulation(file: PopulationFile, zones: ArrayLike<number>)
 
 export interface DayTrips { trips: Trip[]; unrouted: number; byMode: Record<string, number> }
 
-export function commuteTrips(people: Person[], net: Network, from: number, to: number, modes = ['drive']): DayTrips {
-  const router = new Router(net);
+export interface RouteOptions { modes?: string[]; time?: (e: Edge) => number; variants?: number; spread?: number; seed?: number }
+
+export function commuteTrips(people: Person[], net: Network, from: number, to: number, opts: RouteOptions = {}): DayTrips {
+  const { modes = ['drive'], time, variants = 8, spread = 0.35, seed = 7 } = opts;
+  const base = new Router(net, time);
+  const routers = Array.from({ length: variants }, (_, k) => {
+    const noise = new Map<number, number>();
+    let s = seed * 9973 + k * 7919 + 1;
+    const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (const id of net.edges.keys()) noise.set(id, Math.exp(spread * Math.sqrt(-2 * Math.log(rand() || 1e-9)) * Math.cos(2 * Math.PI * rand())));
+    return new Router(net, (e) => base.cost(e) * noise.get(e.id)!);
+  });
   const trips: Trip[] = [];
   const byMode: Record<string, number> = {};
   let unrouted = 0;
   people.forEach((p, i) => {
     for (const [t, a, b, leg] of [[p.am, p.home, p.work, 0], [p.pm, p.work, p.home, 1]] as const) {
-      if (t < from || t >= to || a === b) continue;
+      if (p.mode === 'home' || t < from || t >= to || a === b) continue;
       byMode[p.mode] = (byMode[p.mode] ?? 0) + 1;
       if (!modes.includes(p.mode)) continue;
-      const route = router.path(a, b);
+      const route = routers[i % variants]!.path(a, b);
       if (!route?.length) { unrouted++; continue; }
       trips.push({ id: i * 2 + leg + 1, depart: t - from, route });
     }

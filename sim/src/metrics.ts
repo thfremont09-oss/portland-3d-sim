@@ -14,6 +14,8 @@ export interface Results {
   shareStopped: number;
   vehicleMiles: number;
   onRoad: number;
+  teleports: number;
+  jammedOut: number;
   streets: StreetResult[];
   busiest: StreetResult[];
   queues: StreetResult[];
@@ -48,6 +50,8 @@ export function summarize(sim: Sim, seconds: number, top = 10): Results {
     shareStopped: time ? stopped / time : 0,
     vehicleMiles: meters / MILE,
     onRoad: sim.count,
+    teleports: sim.teleports,
+    jammedOut: sim.jammedOut,
     streets,
     busiest: rank('perHour'),
     queues: rank('maxQueue'),
@@ -85,6 +89,8 @@ export function compare(before: NetworkSpec, after: NetworkSpec, trips: Trip[], 
     sim.addTrips(list);
     sim.run(warm);
     sim.finished.length = 0;
+    sim.teleports = 0;
+    sim.jammedOut = 0;
     for (const st of sim.stats.values()) { st.meters = 0; st.delay = 0; st.out = 0; st.maxQueue = 0; }
     sim.run(seconds);
     return summarize(sim, seconds);

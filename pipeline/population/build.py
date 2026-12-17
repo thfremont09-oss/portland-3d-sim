@@ -130,12 +130,20 @@ class Zoning:
         self.points = [nodes[n] for n in self.zones]
         internal = self.points[self.gates:]
         self.center = (sum(p[0] for p in internal) / len(internal), sum(p[1] for p in internal) / len(internal))
-        vol = {}
+        vol, enter, leave = {}, set(), set()
         for e in net['edges']:
             for n in (e['a'], e['b']):
                 vol[n] = max(vol.get(n, 0), e.get('v', 0))
+            if e.get('lf', 1) > 0:
+                enter.add(e['a'])
+                leave.add(e['b'])
+            if e.get('lb', 1) > 0:
+                enter.add(e['b'])
+                leave.add(e['a'])
         self.gate_bearing = [math.atan2(p[1] - self.center[1], p[0] - self.center[0]) for p in self.points[:self.gates]]
         self.gate_volume = [vol.get(n, 1) for n in self.zones[:self.gates]]
+        self.gate_in = [n in enter for n in self.zones[:self.gates]]
+        self.gate_out = [n in leave for n in self.zones[:self.gates]]
 
     def internal(self, pt):
         if not inside(pt, self.rings):
@@ -143,11 +151,15 @@ class Zoning:
         best = min(range(self.gates, len(self.points)), key=lambda i: (self.points[i][0] - pt[0]) ** 2 + (self.points[i][1] - pt[1]) ** 2)
         return best
 
-    def gate_weights(self, pt):
+    def gate_weights(self, pt, inbound):
+        ok = self.gate_in if inbound else self.gate_out
         b = math.atan2(pt[1] - self.center[1], pt[0] - self.center[0])
-        w = [v * max(0.0, math.cos(b - g)) ** GATE_SHARPNESS for v, g in zip(self.gate_volume, self.gate_bearing)]
+        w = [v * max(0.0, math.cos(b - g)) ** GATE_SHARPNESS if k else 0.0 for v, g, k in zip(self.gate_volume, self.gate_bearing, ok)]
         s = sum(w)
-        return [x / s for x in w] if s else [v / sum(self.gate_volume) for v in self.gate_volume]
+        if s:
+            return [x / s for x in w]
+        base = [v if k else 0 for v, k in zip(self.gate_volume, ok)]
+        return [x / sum(base) for x in base]
 
     def outside_seconds(self, pt, gate):
         g = self.points[gate]
@@ -179,11 +191,11 @@ def build(net, rings, od, coords, out_of_state, workers, cum, seed=SEED):
                 mode = 'passenger'
             home, work, lead_am, lead_pm = hz, wz, 0.0, 0.0
             if hz is None:
-                home = rand.choices(range(zoning.gates), zoning.gate_weights(hp))[0]
+                home = rand.choices(range(zoning.gates), zoning.gate_weights(hp, True))[0]
                 lead_am = zoning.outside_seconds(hp, home)
                 stats['inbound'] += 1
             elif wz is None:
-                work = rand.choices(range(zoning.gates), zoning.gate_weights(wp))[0]
+                work = rand.choices(range(zoning.gates), zoning.gate_weights(wp, False))[0]
                 lead_pm = zoning.outside_seconds(wp, work)
                 stats['outbound'] += 1
             else:

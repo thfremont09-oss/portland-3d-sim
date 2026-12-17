@@ -5,10 +5,10 @@ export const ROUTE = { signalDelay: 15 };
 export class Router {
   private trees = new Map<number, Int32Array>();
 
-  constructor(private readonly net: Network) {}
+  constructor(private readonly net: Network, private readonly weight?: (e: Edge) => number) {}
 
   cost(e: Edge): number {
-    return e.length / e.speed + (e.signal ? ROUTE.signalDelay : 0);
+    return this.weight ? this.weight(e) : e.length / e.speed + (e.signal ? ROUTE.signalDelay : 0);
   }
 
   private toward(dest: number): Int32Array {

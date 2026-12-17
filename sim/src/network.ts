@@ -39,10 +39,13 @@ export interface Edge extends EdgeSpec {
   priority: number;
   inAngle: number;
   outAngle: number;
+  exits: number;
   signal?: Signal;
 }
 
 export const LANE_WIDTH = 3.2;
+
+export const EXIT = { left: 1, straight: 2, right: 4 } as const;
 
 const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 
@@ -69,6 +72,7 @@ function buildEdge(spec: EdgeSpec): Edge {
     priority: spec.priority ?? 0,
     inAngle: wrap(heading(p[p.length - 2]!, p[p.length - 1]!) + Math.PI),
     outAngle: wrap(heading(p[0]!, p[1]!)),
+    exits: 0,
     laneWidth: spec.width ? Math.min(LANE_WIDTH, spec.width / (spec.oneway ? total : 2 * total)) : LANE_WIDTH,
     totalLanes: total,
     bayLane: hasBay ? spec.lanes : -1,
@@ -91,6 +95,9 @@ export class Network {
       const inList = this.into.get(e.to) ?? [];
       inList.push(edge);
       this.into.set(e.to, inList);
+    }
+    for (const edge of this.edges.values()) {
+      for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base) edge.exits |= EXIT[turnBetween(edge, o)];
     }
     for (const s of spec.signals) {
       const signal: Signal = { ...s, cycle: s.phases.reduce((t, ph) => t + ph.duration, 0) };
@@ -149,7 +156,14 @@ export function allowedLanes(edge: Edge, next?: Edge): number {
   const regular = (1 << edge.lanes) - 1;
   if (!next) return regular;
   const turn = turnBetween(edge, next);
-  if (turn === 'left') return (1 << (edge.lanes - 1)) | (edge.bayLane >= 0 ? 1 << edge.bayLane : 0);
+  const bay = edge.bayLane >= 0 ? 1 << edge.bayLane : 0;
+  if (edge.exits === EXIT[turn]) return regular | (turn === 'left' ? bay : 0);
+  if (!(edge.exits & EXIT.straight) && edge.lanes > 1) {
+    const half = Math.ceil(edge.lanes / 2);
+    if (turn === 'right') return (1 << half) - 1;
+    if (turn === 'left') return (regular & ~((1 << (edge.lanes - half)) - 1)) | bay;
+  }
+  if (turn === 'left') return (1 << (edge.lanes - 1)) | bay;
   if (turn === 'right') return 1;
   return regular;
 }
