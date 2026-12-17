@@ -16,6 +16,7 @@ KY = 111132.92 - 559.82 * math.cos(2 * _l)
 
 SNAP_MAX = 40
 SHAPE_BUFFER = 30
+WRONG_WAY_COST = 10
 DENSE_STEP = 10
 WEEKDAY, SATURDAY, SUNDAY = 1, 2, 4
 DAY_TYPES = [('weekday', WEEKDAY, 2), ('saturday', SATURDAY, 5), ('sunday', SUNDAY, 6)]
@@ -27,6 +28,7 @@ SOURCES = {
     'side': 'our estimate: the side of the street is the travel direction of the trips along the route shape at the stop (majority over patterns); if the street is one-way, the allowed direction',
     'path': f'our estimate: shortest path by length between consecutive snapped stops over edges within {SHAPE_BUFFER} m of the published shape; plain shortest path where that fails (counted in stats.fallbacks)',
     'gates': 'our estimate: parts of a route before its first or after its last stop on the map enter or leave at the gate nearest the first off-map stop; the time at the gate is a straight-line interpolation between the two neighbouring stop times',
+    'wrongWay': 'our estimate: where no legal path exists between two stops (the bus goes against a one-way street coded in net.json), the shortest path with wrong-way edges at 10 times their length; those segments and edges are counted in stats',
     'bridged': 'our estimate: off-map stops between two on-map stops are skipped and the bus follows the shortest path',
     'times': 'published: stop times are seconds after midnight of the service day, departure time (arrival if no departure), not wrapped past 24:00:00; blank times of untimed stops are interpolated by stop order (our estimate)',
     'service': 'our estimate: sv is a bitmask of the day types a trip runs on (1 weekday, 2 saturday, 4 sunday), read from calendar.txt and calendar_dates.txt on one representative date per type (stats.dates): a Wednesday, Saturday and Sunday in the second week of the newest service period, moved forward by weeks past any date with a calendar exception; if calendar.txt is empty, the earliest date the feed adds service on for each type, and a type with no such date has no trips',
@@ -150,6 +152,13 @@ class Network:
                 self.adj[e['a']].append((e['b'], i, 0, self.cum[i][-1]))
             if e.get('lb', 1) > 0:
                 self.adj[e['b']].append((e['a'], i, 1, self.cum[i][-1]))
+        self.wrong = defaultdict(list)
+        for i in self.drivable:
+            e = self.edges[i]
+            if e.get('lf', 1) == 0:
+                self.wrong[e['a']].append((e['b'], i, 0, self.cum[i][-1] * WRONG_WAY_COST))
+            if e.get('lb', 1) == 0:
+                self.wrong[e['b']].append((e['a'], i, 1, self.cum[i][-1] * WRONG_WAY_COST))
         self.gates = [net['zones'][g] for g in range(net['gates'])]
 
     def snap(self, pt):
@@ -168,7 +177,7 @@ class Network:
             return None
         return {'edge': best[1], 'dist': best[2], 'off': best[0], 'dir': best[3]}
 
-    def route(self, src, dst, allowed=None):
+    def route(self, src, dst, allowed=None, wrong=False):
         if src == dst:
             return []
         dist = {src: 0}
@@ -180,7 +189,7 @@ class Network:
                 break
             if d > dist[u]:
                 continue
-            for v, e, dr, ln in self.adj.get(u, ()):
+            for v, e, dr, ln in list(self.adj.get(u, ())) + (self.wrong.get(u, []) if wrong else []):
                 if allowed is not None and e not in allowed:
                     continue
                 nd = d + ln
@@ -317,12 +326,22 @@ def build(net_json, gtfs, base=None):
     out_stops, stop_index = [], {}
     out_patterns, out_trips = [], []
 
-    def seg(src, dst, allowed):
+    wrong_edges = set()
+
+    def seg(src, dst, allowed, wrong=False):
+        stats['segments'] += 1
         r = net.route(src, dst, allowed) if allowed is not None else None
         if r is None:
             r = net.route(src, dst)
             if allowed is not None and r is not None:
                 stats['fallbacks'] += 1
+        if r is None and wrong:
+            r = net.route(src, dst, allowed, True) if allowed is not None else None
+            if r is None:
+                r = net.route(src, dst, None, True)
+            if r is not None:
+                stats['wrongWaySegments'] += 1
+                wrong_edges.update(e for e, dr in r if net.edges[e].get('lb' if dr else 'lf', 1) == 0)
         return r
 
     for key, members in groups.items():
@@ -348,7 +367,7 @@ def build(net_json, gtfs, base=None):
             if a['edge'] == b['edge'] and sa == sb and ((sb == 0 and b['dist'] >= a['dist']) or (sb == 1 and b['dist'] <= a['dist'])):
                 at.append(len(path) - 1)
                 continue
-            r = seg(net.end_node(a['edge'], sa), net.start_node(b['edge'], sb), allowed)
+            r = seg(net.end_node(a['edge'], sa), net.start_node(b['edge'], sb), allowed, True)
             if r is None:
                 failed = True
                 break
@@ -409,6 +428,7 @@ def build(net_json, gtfs, base=None):
     stats['stops'] = len(out_stops)
     stats['patterns'] = len(out_patterns)
     stats['trips'] = len(out_trips)
+    stats['wrongWayEdges'] = sorted(wrong_edges)
     stats['dates'] = {k: v.isoformat() for k, v in dates.items()}
     return {
         'version': 1,

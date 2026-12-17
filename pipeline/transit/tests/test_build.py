@@ -151,6 +151,17 @@ class TestPatterns(unittest.TestCase):
         out = B.build(n, B.read_gtfs(gtfs_zip(STOPS, shape, st)), datetime.date(2026, 1, 12))
         self.assertEqual(out['stops'][0]['s'], 0)
 
+    def test_wrong_way_counted(self):
+        n = net()
+        for i in (0, 1, 3):
+            n['edges'][i]['lb'] = 0
+        stops = {'A': (-300, 5), 'B': (-500, 5)}
+        st = rows3('T1', [('A', '08:00:00'), ('B', '08:05:00')])
+        out = B.build(n, B.read_gtfs(gtfs_zip(stops, [(-300, 0), (-500, 0)], st)), datetime.date(2026, 1, 12))
+        self.assertEqual(out['stats']['wrongWayEdges'], [0])
+        self.assertEqual(out['stats']['wrongWaySegments'], 1)
+        self.assertEqual(out['patterns'][0]['d'], [0, 1, 0])
+
     def test_side_from_shape_direction(self):
         stops = {'B': (250, 5), 'A': (100, 5)}
         out = run(stops, [(500, 0), (0, 0)], {'T1': [('B', '08:00:00'), ('A', '08:01:00')]})
