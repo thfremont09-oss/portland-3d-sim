@@ -33,7 +33,22 @@ export interface Car {
   room: number;
   signal: number;
   kind: Kind;
+  stops: RouteStop[];
+  next: number;
+  dwell: number;
 }
+
+export interface Stop { edge: number; s: number; dwell: number }
+
+export interface Scheduled { id?: number; kind: Kind; route: number[]; depart: number; stops?: Stop[] }
+
+export interface RouteStop { edge?: Edge; s: number; dwell: number }
+
+export interface SimEvent { type: 'depart' | 'stop' | 'leave' | 'arrive'; id: number; stop?: number; clock: number }
+
+interface Due { id: number; kind: Kind; route: Edge[]; depart: number; due: number; stops: RouteStop[] }
+
+const NO_STOPS: RouteStop[] = [];
 
 export const WAIT = { none: 0, clearing: -1, noRoom: -2 } as const;
 
@@ -81,6 +96,8 @@ export const TURN = { anticipate: 80 };
 
 export const DAY = 86400;
 
+export const STOP = { reach: 0.5, look: 250, firstId: 16_777_215 };
+
 const ease = (u: number) => u * u * (3 - 2 * u);
 const slope = (u: number) => (u > 0 && u < 1 ? 6 * u * (1 - u) : 0);
 
@@ -118,9 +135,14 @@ export class Sim {
   merges = 0;
   gaveUp = 0;
   crossings: Crossing[] | null = null;
+  readonly events: SimEvent[] = [];
+  onStop?: (vehicle: Car, stopIndex: number) => number;
   private steps = 0;
   private pending: Trip[] = [];
   private time = 0;
+  private timetable: Due[] = [];
+  private timed = new Set<Car>();
+  private nextId = STOP.firstId;
   private routerCache?: Router;
   private ramps = new Map<number, Edge[]>();
 
@@ -152,6 +174,7 @@ export class Sim {
 
   step() {
     this.spawn();
+    this.serve();
     this.control();
     this.changeLanes();
     this.merge();
@@ -171,6 +194,32 @@ export class Sim {
 
   setClock(seconds: number) {
     this.time = ((seconds % DAY) + DAY) % DAY;
+    for (const p of this.timetable) if (p.due > this.t) p.due = this.dueAt(p.depart);
+    this.timetable.sort((a, b) => a.due - b.due);
+  }
+
+  schedule(entries: Scheduled[]): number[] {
+    const ids: number[] = [];
+    for (const x of entries) {
+      const name = `scheduled vehicle ${x.id ?? ids.length}`;
+      if (x.route.length === 0) throw new Error(`${name} has no route`);
+      const route = x.route.map((id) => this.net.edge(id));
+      for (let i = 1; i < route.length; i++) if (route[i - 1]!.to !== route[i]!.from) throw new Error(`${name} route is not connected at position ${i}`);
+      const stops = (x.stops ?? []).map((p, i) => {
+        const edge = this.net.edge(p.edge);
+        if (!route.includes(edge)) throw new Error(`${name} stop ${i} is not on its route`);
+        return { edge, s: Math.max(0, Math.min(p.s, edge.length - STOP.reach)), dwell: p.dwell };
+      });
+      const id = x.id ?? this.nextId--;
+      ids.push(id);
+      this.timetable.push({ id, kind: x.kind, route, depart: x.depart, due: this.dueAt(x.depart), stops });
+    }
+    this.timetable.sort((a, b) => a.due - b.due);
+    return ids;
+  }
+
+  private dueAt(depart: number): number {
+    return this.t + ((((depart - this.time) % DAY) + DAY) % DAY);
   }
 
   frame(ahead = 0): Float32Array {
@@ -230,6 +279,7 @@ export class Sim {
     const list = this.lanesOf(c.route[c.idx]!)[c.lane]!;
     list.splice(list.indexOf(c), 1);
     this.byId.delete(id);
+    this.timed.delete(c);
     this.count--;
     return c;
   }
@@ -300,6 +350,8 @@ export class Sim {
     const router = new Router(this.net);
     this.t = from.t;
     this.time = from.time;
+    this.onStop ??= from.onStop;
+    this.events.push(...from.events);
     let kept = 0, rerouted = 0, dropped = 0;
     const cars = [...from.byId.values()].sort((a, b) => b.s - a.s);
     for (const c of cars) {
@@ -326,10 +378,33 @@ export class Sim {
       car.depart = c.depart;
       car.dist = c.dist;
       car.stopped = c.stopped;
+      if (from.timed.has(c)) {
+        car.stops = this.remap(c.stops, now, key);
+        car.next = c.next;
+        car.dwell = c.dwell;
+        this.timed.add(car);
+      }
       if (intact) kept++;
       else rerouted++;
     }
+    for (const p of from.timetable) {
+      const r = p.route.map((e) => now.get(key(e)));
+      let route = r.every((e, i) => e && (!i || r[i - 1]!.to === e.from)) ? (r as Edge[]) : null;
+      if (!route && r[0]) {
+        const tail = router.closest(r[0].to, p.route[p.route.length - 1]!.to);
+        route = tail && [r[0], ...tail.map((id) => this.net.edge(id))];
+      }
+      if (route) this.timetable.push({ ...p, route, stops: this.remap(p.stops, now, key) });
+    }
+    this.nextId = Math.min(this.nextId, from.nextId);
     return { kept, rerouted, dropped };
+  }
+
+  private remap(stops: RouteStop[], now: Map<string, Edge>, key: (e: Edge) => string): RouteStop[] {
+    return stops.map((p) => {
+      const edge = p.edge && now.get(key(p.edge));
+      return { ...p, edge, s: edge ? Math.max(0, Math.min(p.s, edge.length - STOP.reach)) : p.s };
+    });
   }
 
   laneOn(edge: Edge, after?: Edge): number {
@@ -349,7 +424,7 @@ export class Sim {
   private car(id: number, depart: number, route: Edge[], idx: number, lane: number, s: number, v: number, speedFactor: number, kind: Kind = 'car'): Car {
     const car: Car = {
       id, depart, route, idx, lane, s, v, a: 0, speedFactor,
-      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0, bx: 0, bz: 0, blend: 0, glide: 1, room: Infinity, signal: -1, kind,
+      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0, bx: 0, bz: 0, blend: 0, glide: 1, room: Infinity, signal: -1, kind, stops: NO_STOPS, next: 0, dwell: 0,
     };
     this.byId.set(id, car);
     this.count++;
@@ -363,6 +438,20 @@ export class Sim {
   }
 
   private spawn() {
+    const waiting = new Set<Edge>();
+    for (let i = 0; i < this.timetable.length && this.timetable[i]!.due <= this.t;) {
+      const p = this.timetable[i]!, first = p.route[0]!, k = KINDS[p.kind];
+      const lane = this.laneOn(first, p.route[1]);
+      const list = this.lanesOf(first)[lane]!;
+      const rear = list[list.length - 1];
+      if (waiting.has(first) || this.byId.has(p.id) || (rear && rear.s < lengthOf(rear) + k.minGap) || this.arriving(first, lane, k.length)) { waiting.add(first); i++; continue; }
+      const c = this.car(p.id, this.t, p.route, 0, lane, 0, rear ? Math.min(rear.v, first.speed) : first.speed, 1, p.kind);
+      c.stops = p.stops;
+      list.push(c);
+      this.timed.add(c);
+      this.timetable.splice(i, 1);
+      this.events.push({ type: 'depart', id: c.id, clock: this.time });
+    }
     let i = 0;
     while (i < this.pending.length && this.pending[i]!.depart <= this.t) {
       const trip = this.pending[i]!;
@@ -376,6 +465,49 @@ export class Sim {
       list.push(this.car(trip.id, trip.depart, route, 0, lane, 0, rear ? Math.min(rear.v, first.speed * factor) : first.speed * factor, factor));
       this.pending.splice(i, 1);
     }
+  }
+
+  private serve() {
+    for (const c of this.timed) {
+      if (c.dwell > 0) {
+        c.dwell -= this.dt;
+        if (c.dwell <= 1e-9) this.leave(c);
+        continue;
+      }
+      if (this.nextStop(c) !== c.idx || c.v >= SLOW || c.stops[c.next]!.s - c.s > STOP.reach) continue;
+      this.events.push({ type: 'stop', id: c.id, stop: c.next, clock: this.time });
+      c.dwell = this.onStop ? this.onStop(c, c.next) : c.stops[c.next]!.dwell;
+      if (!(c.dwell > 0)) this.leave(c);
+    }
+  }
+
+  private leave(c: Car) {
+    c.dwell = 0;
+    this.events.push({ type: 'leave', id: c.id, stop: c.next, clock: this.time });
+    c.next++;
+  }
+
+  private nextStop(c: Car): number {
+    for (; c.next < c.stops.length; c.next++) {
+      const p = c.stops[c.next]!;
+      if (!p.edge) continue;
+      if (c.route[c.idx] === p.edge && c.s <= p.s + STOP.reach) return c.idx;
+      const j = c.route.indexOf(p.edge, c.idx + 1);
+      if (j >= 0) return j;
+    }
+    return -1;
+  }
+
+  private halt(c: Car, v0: number) {
+    if (c.dwell > 0) { c.a = Math.min(c.a, 0); c.room = 0; return; }
+    const j = this.nextStop(c);
+    if (j < 0) return;
+    let d = c.stops[c.next]!.s - c.s;
+    for (let i = c.idx; i < j; i++) d += c.route[i]!.length;
+    if (d > STOP.look) return;
+    const k = kindOf(c);
+    c.a = Math.min(c.a, idm(k, c.v, v0, Math.max(0.1, d + k.minGap), c.v));
+    if (j === c.idx) c.room = Math.min(c.room, Math.max(0, d));
   }
 
   private arriving(edge: Edge, lane: number, length: number): boolean {
@@ -445,6 +577,7 @@ export class Sim {
           c.yield = false;
           c.waitingFor = WAIT.none;
           if (c.idx === c.route.length - 1) continue;
+          if (c.next < c.stops.length && (c.dwell > 0 || this.nextStop(c) === c.idx)) continue;
           const dist = from.length - c.s;
           if (dist > YIELD.lookahead || this.stopsFor(c, from)) continue;
           let to = c.route[c.idx + 1]!;
@@ -512,7 +645,7 @@ export class Sim {
       if (edge.totalLanes < 2) continue;
       for (const list of lanes) {
         for (const c of [...list]) {
-          if (c.change > 0 || c.s < 3) continue;
+          if (c.change > 0 || c.s < 3 || c.dwell > 0) continue;
           const next = c.route[c.idx + 1];
           let mask = next ? allowedLanes(edge, next) : (1 << edge.lanes) - 1;
           if (edge.bayLane >= 0 && c.s >= edge.bayStart && mask & (1 << edge.bayLane)) mask = 1 << edge.bayLane;
@@ -525,7 +658,9 @@ export class Sim {
             if (b && free) { mask = mask & free || free; dist = b.s0 - c.s; zone = look; }
             else if (mask & free) mask &= free;
           }
-          if (!lanesAway(c.lane, mask)) {
+          const stop = c.next < c.stops.length && this.nextStop(c) === c.idx;
+          if (stop) { mask = 1; dist = c.stops[c.next]!.s - c.s; }
+          else if (!lanesAway(c.lane, mask)) {
             const later = this.laterLanes(c, edge, dist);
             if (later && later.mask & mask) { mask &= later.mask; dist = later.dist; zone = Math.max(LANES.zone, edge.speed * LANES.zoneSeconds); }
           }
@@ -603,6 +738,7 @@ export class Sim {
             c.room = Infinity;
             c.a = Math.min(idm(kindOf(c), c.v, v0, lead.s - lengthOf(lead) - c.s, c.v - lead.v), coop);
             if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
+            if (c.next < c.stops.length) this.halt(c, v0);
             return;
           }
           const { gap, dv, hold } = this.gapAhead(c, edge, c.lane);
@@ -615,6 +751,7 @@ export class Sim {
             if (c.v > vt) c.a = Math.min(c.a, Math.max(-kindOf(c).maxDecel, (vt * vt - c.v * c.v) / (2 * Math.max(dist, 1))));
           }
           if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
+          if (c.next < c.stops.length) this.halt(c, v0);
         });
       }
     }
@@ -688,7 +825,7 @@ export class Sim {
           st.meters += s - c.s;
           c.dist += s - c.s;
           c.s = s;
-          c.stuck = c.v < 0.2 ? c.stuck + dt : 0;
+          c.stuck = c.v < 0.2 && c.dwell <= 0 ? c.stuck + dt : 0;
           c.change = Math.max(0, c.change - dt);
           c.blend = Math.max(0, c.blend - dt);
           if (c.v < SLOW) { c.stopped += dt; st.delay += dt; queue++; }
@@ -794,6 +931,7 @@ export class Sim {
             this.count--;
             this.stats.get(id)!.out++;
             this.finished.push({ id: c.id, depart: c.depart, arrive: this.t + this.dt, dist: c.dist, stopped: c.stopped, origin: c.route[0]!.base });
+            if (this.timed.delete(c)) this.events.push({ type: 'arrive', id: c.id, clock: (this.time + this.dt) % DAY });
             continue;
           }
           if (c.hold && !edge.connector) { c.s = edge.length; c.v = 0; break; }
