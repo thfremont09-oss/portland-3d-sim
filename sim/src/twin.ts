@@ -1,4 +1,5 @@
-import type { EdgeSpec, NetworkSpec, Point } from './network';
+import type { EdgeSpec, Network, NetworkSpec, Point } from './network';
+import { planSignals } from './timing';
 
 export interface TwinGraph {
   n: number;
@@ -10,7 +11,7 @@ export interface TwinGraph {
   lanes: ArrayLike<number>;
 }
 
-export interface TwinEdge { P: Point[]; sp: number; w: number }
+export interface TwinEdge { P: Point[]; sp: number; w: number; cls?: string; n?: string }
 
 export interface TwinNet { nodes: [number, number][]; edges: TwinEdge[]; signals: number[] }
 
@@ -21,37 +22,54 @@ const CYCLE = 52;
 const YELLOW = 3;
 const NODE_OFFSET = 7.3;
 const GRID_TURN = 0.75;
+const BAY_LANE_MIN = 2.8;
+const BAY_MIN_STREET = 40;
+const BAY_MAX = 45;
+const BAY_SHARE = 0.4;
+export const AUTHORIZED_ONLY = /\bCrossover\b/i;
+const PRIORITY: Record<string, number> = {
+  Interstate: 5, 'Other Freeway or Expressway': 5, 'Other Principal Arterial': 4,
+  'Minor Arterial': 3, 'Major Collector': 2, Local: 1,
+};
 
-export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>): NetworkSpec {
-  const inDeg = new Uint8Array(g.n);
-  for (let a = 0; a < g.m; a++) inDeg[g.to[a]!]!++;
+export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, volume?: ArrayLike<number>): NetworkSpec {
+  const inDeg = new Uint8Array(g.n), outDeg = new Uint8Array(g.n);
+  for (let a = 0; a < g.m; a++) { inDeg[g.to[a]!]!++; outDeg[g.from[a]!]!++; }
   const edges: EdgeSpec[] = [];
   const phase: number[] = [];
   for (let a = 0; a < g.m; a++) {
     const base = g.edge[a]!, e = net.edges[base]!, forward = g.dir[a]! > 0;
+    if (AUTHORIZED_ONLY.test(e.n ?? '')) continue;
     const points = forward ? e.P : e.P.slice().reverse();
     const p = points[points.length - 1]!, q = points[points.length - 2]!;
+    let length = 0;
+    for (let i = 1; i < points.length; i++) length += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+    const oneway = !both?.[base], lanes = g.lanes[a]!;
+    const room = e.w / (oneway ? lanes + 1 : 2 * (lanes + 1));
+    const bay = room >= BAY_LANE_MIN && length >= BAY_MIN_STREET && outDeg[g.to[a]!]! >= 3 ? Math.min(BAY_MAX, length * BAY_SHARE) : 0;
     edges.push({
       id: a, base, from: g.from[a]!, to: g.to[a]!, points, lanes: g.lanes[a]!,
-      speed: e.sp * MPH, oneway: !both?.[base], width: e.w, reversed: !forward,
+      speed: e.sp * MPH, oneway, width: e.w, reversed: !forward, priority: (PRIORITY[e.cls ?? ''] ?? 1) - (/\bRamp\b/i.test(e.n ?? '') ? 1 : 0), ...(bay ? { bay } : {}), ...(e.n ? { name: e.n } : {}),
     });
-    phase.push(Math.abs(Math.sin(Math.atan2(p[1] - q[1], p[0] - q[0]) + GRID_TURN)) > Math.SQRT1_2 ? 1 : 0);
+    phase[a] = Math.abs(Math.sin(Math.atan2(p[1] - q[1], p[0] - q[0]) + GRID_TURN)) > Math.SQRT1_2 ? 1 : 0;
   }
   const signals = net.signals.filter((node) => inDeg[node]! >= 3).map((node) => {
     const into = edges.filter((e) => e.to === node);
     return {
-      node, offset: -node * NODE_OFFSET, yellow: YELLOW,
+      node, offset: -node * NODE_OFFSET, yellow: YELLOW, source: 'guess' as const,
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  return { version: '0.2', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  const spec: NetworkSpec = { version: '0.7', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0);
+  return spec;
 }
 
 export class RouteSampler {
   private readonly cum: Float64Array;
   private readonly tot: number;
 
-  constructor(private readonly g: TwinGraph, private readonly zones: number[], od: ArrayLike<number>, private readonly res: TwinAssignment) {
+  constructor(private readonly g: TwinGraph, private readonly zones: number[], od: ArrayLike<number>, private readonly res: TwinAssignment, private readonly net?: Network) {
     this.cum = new Float64Array(od.length);
     let s = 0;
     for (let i = 0; i < od.length; i++) { s += od[i]!; this.cum[i] = s; }
@@ -68,7 +86,7 @@ export class RouteSampler {
     const pred = res.trees[(rand() * res.trees.length) | 0]![o]!;
     const out: number[] = [];
     let u = zones[d]!;
-    while (u !== zones[o]) { const a = pred[u]!; if (a < 0) return null; out.push(a); u = g.from[a]!; }
+    while (u !== zones[o]) { const a = pred[u]!; if (a < 0 || (this.net && !this.net.edges.has(a))) return null; out.push(a); u = g.from[a]!; }
     return out.reverse();
   }
 
