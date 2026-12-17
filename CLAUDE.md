@@ -55,7 +55,9 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 - `sim/` (TypeScript simulation engine) and `contract/` (formats and messages between the engine and the page) belong to the simulation side.
 - Work for the simulation side stays in `sim/` and `contract/`. Changes it needs in `src/` or `public/` go through a pull request for the world side to review.
 - Any change to `contract/` bumps its version, updates `contract/examples/`, and is named in the pull request title.
-- Commands: `cd sim && npm ci && npm test` runs the engine tests; `npm run typecheck` checks types. GitHub Actions runs both on every pull request that touches `sim/` or `contract/`.
+- Commands: `cd sim && npm ci && npm test` runs the engine tests; `npm run typecheck` checks types. GitHub Actions runs both on every pull request that touches `sim/`, `contract/` or `pipeline/`.
+- `npm run bench` times the engine on the real network; `npm run compare [street]` closes a street and prints before and after results.
+- `pipeline/population/` builds `public/data/population.json`, one person per job with home or work on the peninsula, from Census LODES and ACS PUMS. It uses only the Python standard library. Run `python3 pipeline/population/fetch.py` (downloads into `raw/population/`), then `python3 pipeline/population/build.py`. Tests: `python3 -m unittest discover -s pipeline/population/tests -t pipeline/population`. Every assumption it makes is labeled in the file's `sources`.
 
 ## Known limits
 
