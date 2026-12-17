@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME_STRIDE, KINDS, Sim, type Trip } from '../src/engine';
+import { DAY, FRAME_STRIDE, KINDS, Sim, type Trip } from '../src/engine';
 import { Network } from '../src/network';
 import { corridor, drawnOverlaps } from './fixtures';
 
@@ -49,5 +49,29 @@ describe('kinds in output', () => {
     const byId = new Map<number, number>();
     for (let i = 0; i < k.length; i++) byId.set(f[i * FRAME_STRIDE]!, k[i]!);
     expect(Object.fromEntries(byId)).toEqual({ 1: 2, 2: 1, 3: 0, 4: 1 });
+  });
+});
+
+describe('clock', () => {
+  it('advances with step and wraps at midnight while t keeps counting', () => {
+    const sim = new Sim(new Network(corridor(true)));
+    expect(sim.clock).toBe(0);
+    sim.setClock(DAY - 1);
+    sim.run(2);
+    expect(sim.clock).toBeCloseTo(1, 6);
+    expect(sim.t).toBeCloseTo(2, 6);
+    sim.setClock(-60);
+    expect(sim.clock).toBe(DAY - 60);
+    sim.setClock(DAY + 30);
+    expect(sim.clock).toBe(30);
+  });
+
+  it('carries the clock over to an edited network', () => {
+    const sim = new Sim(new Network(corridor(true)));
+    sim.setClock(7 * 3600);
+    sim.run(10);
+    const next = new Sim(new Network(corridor(true)));
+    next.carryOver(sim);
+    expect(next.clock).toBeCloseTo(7 * 3600 + 10, 6);
   });
 });

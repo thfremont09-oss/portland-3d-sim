@@ -9,7 +9,8 @@ type In =
   | { type: 'pause' }
   | { type: 'block'; edge: number; lane: number; s0: number; s1: number }
   | { type: 'unblock'; id: number }
-  | { type: 'speed'; edge: number; speed?: number };
+  | { type: 'speed'; edge: number; speed?: number }
+  | { type: 'clock'; seconds: number };
 
 const FRAME_MS = 100;
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -26,7 +27,7 @@ function stop() {
 function post() {
   if (!sim) return;
   const data = sim.frame(), marks = sim.marks(), kinds = sim.kinds();
-  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data, marks, kinds }, [data.buffer, marks.buffer, kinds.buffer]);
+  ctx.postMessage({ type: 'frame', t: sim.t, clock: sim.clock, count: sim.count, data, marks, kinds }, [data.buffer, marks.buffer, kinds.buffer]);
 }
 
 ctx.onmessage = (e: MessageEvent<In>) => {
@@ -70,6 +71,9 @@ ctx.onmessage = (e: MessageEvent<In>) => {
       break;
     case 'speed':
       sim?.setSpeed(m.edge, m.speed);
+      break;
+    case 'clock':
+      sim?.setClock(m.seconds);
       break;
   }
 };

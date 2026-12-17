@@ -79,6 +79,8 @@ export const JAM = { detour: 60, giveUp: 900, every: 25 };
 
 export const TURN = { anticipate: 80 };
 
+export const DAY = 86400;
+
 const ease = (u: number) => u * u * (3 - 2 * u);
 const slope = (u: number) => (u > 0 && u < 1 ? 6 * u * (1 - u) : 0);
 
@@ -118,6 +120,7 @@ export class Sim {
   crossings: Crossing[] | null = null;
   private steps = 0;
   private pending: Trip[] = [];
+  private time = 0;
   private routerCache?: Router;
   private ramps = new Map<number, Edge[]>();
 
@@ -157,7 +160,17 @@ export class Sim {
     this.transfer();
     if (this.steps % JAM.every === 0) this.detour();
     this.t += this.dt;
+    this.time += this.dt;
+    if (this.time >= DAY) this.time -= DAY;
     this.steps++;
+  }
+
+  get clock(): number {
+    return this.time;
+  }
+
+  setClock(seconds: number) {
+    this.time = ((seconds % DAY) + DAY) % DAY;
   }
 
   frame(ahead = 0): Float32Array {
@@ -286,6 +299,7 @@ export class Sim {
     for (const e of this.net.edges.values()) if (!e.connector) now.set(key(e), e);
     const router = new Router(this.net);
     this.t = from.t;
+    this.time = from.time;
     let kept = 0, rerouted = 0, dropped = 0;
     const cars = [...from.byId.values()].sort((a, b) => b.s - a.s);
     for (const c of cars) {
