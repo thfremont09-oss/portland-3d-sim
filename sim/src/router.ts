@@ -34,6 +34,22 @@ export class Router {
     return next;
   }
 
+  closest(from: number, dest: number): number[] | null {
+    const exact = this.path(from, dest);
+    if (exact) return exact;
+    const at = new Map(this.net.spec.nodes.map((n) => [n.id, n]));
+    const d = at.get(dest);
+    if (!d) return null;
+    const via = new Map<number, number>([[from, -1]]), queue = [from];
+    let best = from, bestD = Infinity;
+    for (let i = 0; i < queue.length; i++) {
+      const u = queue[i]!, n = at.get(u)!, k = (n.x - d.x) ** 2 + (n.z - d.z) ** 2;
+      if (k < bestD) { bestD = k; best = u; }
+      for (const e of this.net.out.get(u) ?? []) if (!e.connector && !via.has(e.to)) { via.set(e.to, e.id); queue.push(e.to); }
+    }
+    return best === from ? null : this.path(from, best);
+  }
+
   path(from: number, dest: number): number[] | null {
     if (from === dest) return [];
     const next = this.toward(dest);

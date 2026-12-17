@@ -6,7 +6,10 @@ type In =
   | { type: 'network'; network: NetworkSpec }
   | { type: 'trips'; trips: Trip[] }
   | { type: 'run'; speed: number }
-  | { type: 'pause' };
+  | { type: 'pause' }
+  | { type: 'block'; edge: number; lane: number; s0: number; s1: number }
+  | { type: 'unblock'; id: number }
+  | { type: 'speed'; edge: number; speed?: number };
 
 const FRAME_MS = 100;
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -22,8 +25,8 @@ function stop() {
 
 function post() {
   if (!sim) return;
-  const data = sim.frame();
-  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data }, [data.buffer]);
+  const data = sim.frame(), marks = sim.marks();
+  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data, marks }, [data.buffer, marks.buffer]);
 }
 
 ctx.onmessage = (e: MessageEvent<In>) => {
@@ -58,6 +61,15 @@ ctx.onmessage = (e: MessageEvent<In>) => {
       break;
     case 'pause':
       stop();
+      break;
+    case 'block':
+      if (sim) ctx.postMessage({ type: 'blocked', id: sim.block(m.edge, m.lane, m.s0, m.s1) });
+      break;
+    case 'unblock':
+      sim?.unblock(m.id);
+      break;
+    case 'speed':
+      sim?.setSpeed(m.edge, m.speed);
       break;
   }
 };

@@ -2,18 +2,23 @@
 // This is an illustration of the modelled flows, not a recording of real vehicles.
 import * as THREE from 'three';
 import { linkTime } from './sim.js';
-import { Sim, FRAME_STRIDE } from '../sim/src/engine.ts';
+import { Sim, FRAME_STRIDE, MARK_STRIDE } from '../sim/src/engine.ts';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
-import { toSpec, RouteSampler } from '../sim/src/twin.ts';
+import { toSpec, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
 
 const PAINT = ['#e9ebea', '#c5cacc', '#8b9296', '#33393d', '#1f2427', '#8d2f2b', '#2f4f73', '#4f6a58', '#b9a37c', '#f4f2ea'];
 const DT = .2;
+const MPH = .44704;
+const CRASH = { length: 36, min: 40, edge: 15, cones: 800 };
 
 export class Cars {
   constructor(scene, net, max) {
     this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 };
     this.mesh = new THREE.InstancedMesh(carGeo(), this.material(), max); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0; scene.add(this.mesh);
+    this.live = { blocks: [], limits: new Map() };
+    const cone = new THREE.ConeGeometry(.24, .72, 10).translate(0, .36, 0);
+    this.cones = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .6, emissive: '#5a1400' }), CRASH.cones); this.cones.frustumCulled = false; this.cones.castShadow = true; this.cones.count = 0; scene.add(this.cones);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
   }
   static paint() { return new THREE.Color(PAINT[Math.random() ** 1.3 * PAINT.length | 0]); }
@@ -27,9 +32,32 @@ export class Cars {
     this.g = g; this.res = res;
     const old = this.sim; this.sim = new Sim(new Network(toSpec(g, this.net, this.both, res.v)), DT);
     this.routes = new RouteSampler(g, zones, od, res, this.sim.net);
+    this.applyLive();
     if (old) { this.edit = this.sim.carryOver(old); for (const id of this.info.keys()) if (!this.sim.byId.has(id)) this.info.delete(id); } else { this.due = 0; this.info.clear(); }
     this.setLevel(this.level ?? 1, true);
   }
+  applyLive() {
+    const { sim, live } = this; if (!sim) return;
+    for (const id of [...sim.work.keys()]) sim.unblock(id);
+    for (const b of live.blocks) { const e = streetEdge(sim.net, b.base, b.forward); if (!e || b.lane >= e.lanes - 1) continue; sim.block(e.id, b.lane, edgeAlong(e, b.S0), edgeAlong(e, b.S1)); }
+    for (const e of sim.net.edges.values()) if (!e.connector) sim.setSpeed(e.id, live.limits.has(e.base) ? live.limits.get(e.base) * MPH : undefined);
+  }
+  blocked(base, forward) { return this.live.blocks.filter(b => b.base === base && b.forward === forward).length; }
+  canBlock(base, forward) { const e = this.sim && streetEdge(this.sim.net, base, forward); return !!e && e.length >= CRASH.min && this.blocked(base, forward) < e.lanes - 1; }
+  blockLane(base, forward, at) {
+    if (!this.canBlock(base, forward)) return false;
+    const e = streetEdge(this.sim.net, base, forward), mine = this.live.blocks.filter(b => b.base === base && b.forward === forward);
+    let lane = 0; while (mine.some(b => b.lane === lane)) lane++;
+    let S0, S1;
+    if (mine.length) ({ S0, S1 } = mine[0]);
+    else {
+      const len = Math.min(CRASH.length, e.length * .5), mid = Math.min(e.length - len / 2 - 2, Math.max(CRASH.edge + len / 2, at == null ? e.length / 2 : edgeAlong(e, at)));
+      S0 = streetAlong(e, mid - len / 2); S1 = streetAlong(e, mid + len / 2);
+    }
+    this.live.blocks.push({ base, forward, lane, S0, S1 }); this.applyLive(); return true;
+  }
+  clearBlocks(base) { this.live.blocks = this.live.blocks.filter(b => b.base !== base); this.applyLive(); }
+  setLimit(base, mph) { mph ? this.live.limits.set(base, mph) : this.live.limits.delete(base); this.applyLive(); }
   setLevel(level) {
     this.level = level; const { g, res, sim } = this; if (!g) return; let onRoad = 0;
     for (let a = 0; a < g.m; a++) { const v = res.v[a] * level; onRoad += v * linkTime(g, a, v) / 3600; }
@@ -64,11 +92,18 @@ export class Cars {
   draw(zoom) {
     const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = Math.min(2.6, Math.max(1, zoom / 420)), f = sim.frame(this.due); let i = 0;
     for (let o = 0; o < f.length && i < this.max; o += FRAME_STRIDE) {
-      const it = this.info.get(f[o]); if (!it) continue; const e = net.edges[f[o + 4]], S = f[o + 5]; let j = Math.min(e.P.length - 2, S / e.L * (e.P.length - 1) | 0); while (j > 0 && e.S[j] > S) j--; while (j < e.P.length - 2 && e.S[j + 1] < S) j++;
-      const t = Math.min(1, Math.max(0, (S - e.S[j]) / (e.S[j + 1] - e.S[j] || 1)));
-      v.set(f[o + 1], e.y[j] + (e.y[j + 1] - e.y[j]) * t + .45, f[o + 2]); q.setFromAxisAngle(up, f[o + 3]); s.set(k * (it.big ? 1.7 : 1), k * (it.big ? 1.75 : 1), k * (it.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i++, it.color);
+      const it = this.info.get(f[o]); if (!it) continue;
+      v.set(f[o + 1], this.height(net.edges[f[o + 4]], f[o + 5]) + .45, f[o + 2]); q.setFromAxisAngle(up, f[o + 3]); s.set(k * (it.big ? 1.7 : 1), k * (it.big ? 1.75 : 1), k * (it.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i++, it.color);
     }
     this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    const mk = sim.work.size ? sim.marks() : null; let n = 0; s.set(k, k, k);
+    if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .02, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }
+    if (n || this.cones.count) { this.cones.count = n; this.cones.instanceMatrix.needsUpdate = true; }
+  }
+  height(e, S) {
+    let j = Math.min(e.P.length - 2, S / e.L * (e.P.length - 1) | 0); while (j > 0 && e.S[j] > S) j--; while (j < e.P.length - 2 && e.S[j + 1] < S) j++;
+    const t = Math.min(1, Math.max(0, (S - e.S[j]) / (e.S[j + 1] - e.S[j] || 1)));
+    return e.y[j] + (e.y[j + 1] - e.y[j]) * t;
   }
 }
 function carGeo() {                               // body + cabin + lights, pointing +x
