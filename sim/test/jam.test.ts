@@ -22,7 +22,7 @@ function gridlocked(exit = true) {
     for (let k = 0; len - 1 - k * 5 > 0; k++) {
       const route = [e, (e % 4) + 1, ((e + 1) % 4) + 1, ((e + 2) % 4) + 1, ((e + 3) % 4) + 1];
       if (exit && route[route.length - 1] === 1) route.push(5);
-      sim.place(id++, route, 0, len - 1 - k * 5, 0, 0, 1, 4.5);
+      sim.place(id++, route, 0, len - 1 - k * 5, 0, 0, 1, 'car', 0);
     }
   }
   return sim;

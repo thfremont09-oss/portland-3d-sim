@@ -32,6 +32,7 @@ export interface Car {
   glide: number;
   room: number;
   signal: number;
+  kind: Kind;
 }
 
 export const WAIT = { none: 0, clearing: -1, noRoom: -2 } as const;
@@ -40,7 +41,22 @@ export interface Crossing { id: number; node: number; from: number; to: number; 
 
 interface Candidate { c: Car; conn: Edge; eta: number; committed: boolean; rank: number }
 
-export const CAR = { length: 4.5, minGap: 1.5, headway: 1.0, accel: 2.5, comfortDecel: 2.5, maxDecel: 9, jam: 0.5 };
+export interface Vehicle { length: number; minGap: number; headway: number; accel: number; comfortDecel: number; maxDecel: number; jam: number }
+
+export type Kind = 'car' | 'bus' | 'truck';
+
+export const KINDS: Record<Kind, Vehicle> = {
+  car: { length: 4.5, minGap: 1.5, headway: 1.0, accel: 2.5, comfortDecel: 2.5, maxDecel: 9, jam: 0.5 },
+  bus: { length: 12, minGap: 1.5, headway: 1.0, accel: 1.2, comfortDecel: 4, maxDecel: 7, jam: 0.5 },
+  truck: { length: 7.1, minGap: 1.5, headway: 1.0, accel: 1.3, comfortDecel: 4, maxDecel: 7, jam: 0.5 },
+};
+
+export const CAR = KINDS.car;
+
+export const KIND_CODE: Record<Kind, number> = { car: 0, bus: 1, truck: 2 };
+
+const kindOf = (c: Car) => KINDS[c.kind];
+const lengthOf = (c: Car) => KINDS[c.kind].length;
 
 export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, commitDecel: 4, clearance: 1, zipperWait: 1, zipperSpeed: 5, foresee: 1.5 };
 
@@ -68,8 +84,8 @@ const slope = (u: number) => (u > 0 && u < 1 ? 6 * u * (1 - u) : 0);
 
 export const MERGE = { zone: 150, minGap: 1, safeDecel: 4, urgentDecel: 8, courtesy: 0.5, courtesyAhead: 150, maxSideways: 20, blend: 2, sideSpeed: 2, seek: 3, coopDecel: 2, coopAhead: 40, coopMinSpeed: 2 };
 
-function idm(v: number, v0: number, gap: number, dv: number): number {
-  const { accel, comfortDecel, minGap, headway, maxDecel } = CAR;
+function idm(k: Vehicle, v: number, v0: number, gap: number, dv: number): number {
+  const { accel, comfortDecel, minGap, headway, maxDecel } = k;
   const free = 1 - (v / v0) ** 4;
   if (gap === Infinity) return accel * free;
   const desired = minGap + Math.max(0, v * headway + (v * dv) / (2 * Math.sqrt(accel * comfortDecel)));
@@ -173,7 +189,7 @@ export class Sim {
     return out;
   }
 
-  place(id: number, routeIds: number[], idx: number, s: number, v: number, lane?: number, speedFactor = 1, room = CAR.length + CAR.minGap): boolean {
+  place(id: number, routeIds: number[], idx: number, s: number, v: number, lane?: number, speedFactor = 1, kind: Kind = 'car', gap = KINDS[kind].minGap): boolean {
     if (this.byId.has(id)) return false;
     const route = routeIds.map((r) => this.net.edge(r));
     const edge = route[idx];
@@ -183,8 +199,8 @@ export class Sim {
     const list = this.lanesOf(edge)[l]!;
     const i = this.slot(list, s);
     const ahead = list[i - 1], behind = list[i];
-    if ((ahead && ahead.s - s < room) || (behind && s - behind.s < room)) return false;
-    list.splice(i, 0, this.car(id, this.t, route, idx, l, s, Math.min(v, edge.speed * speedFactor), speedFactor));
+    if ((ahead && ahead.s - s < lengthOf(ahead) + gap) || (behind && s - behind.s < KINDS[kind].length + gap)) return false;
+    list.splice(i, 0, this.car(id, this.t, route, idx, l, s, Math.min(v, edge.speed * speedFactor), speedFactor, kind));
     return true;
   }
 
@@ -243,9 +259,9 @@ export class Sim {
     return best;
   }
 
-  private blockedLanes(edge: Edge, s: number, look: number): number {
+  private blockedLanes(edge: Edge, s: number, look: number, length: number): number {
     let m = 0;
-    for (const b of this.blocksOn.get(edge.id) ?? []) if (b.s1 + CAR.length >= s && b.s0 <= s + look) m |= 1 << b.lane;
+    for (const b of this.blocksOn.get(edge.id) ?? []) if (b.s1 + length >= s && b.s0 <= s + look) m |= 1 << b.lane;
     return m;
   }
 
@@ -253,7 +269,7 @@ export class Sim {
     const b = this.blockAhead(edge, c.lane, c.s);
     if (!b) return;
     const gap = b.s0 - c.s;
-    c.a = Math.min(c.a, idm(c.v, v0, Math.max(0.1, gap), c.v));
+    c.a = Math.min(c.a, idm(kindOf(c), c.v, v0, Math.max(0.1, gap), c.v));
     c.room = Math.min(c.room, Math.max(0, gap - WORK.stop));
   }
 
@@ -283,7 +299,7 @@ export class Sim {
       const prior = k && now.get(key(k.from));
       if (k && prior) route = [this.net.connector(prior, k.srcLane, here).id, ...route];
       const lane = k ? (prior ? 0 : k.dstLane) : Math.min(c.lane, here.totalLanes - 1);
-      const ok = this.place(c.id, route, 0, k ? (prior ? Math.min(c.s, this.net.edge(route[0]!).length) : 0) : Math.min(c.s, here.length), c.v, lane === here.bayLane && c.s < here.bayStart ? 0 : lane, c.speedFactor, CAR.length);
+      const ok = this.place(c.id, route, 0, k ? (prior ? Math.min(c.s, this.net.edge(route[0]!).length) : 0) : Math.min(c.s, here.length), c.v, lane === here.bayLane && c.s < here.bayStart ? 0 : lane, c.speedFactor, c.kind, 0);
       if (!ok) { dropped++; continue; }
       const car = this.byId.get(c.id)!;
       car.depart = c.depart;
@@ -309,10 +325,10 @@ export class Sim {
     return best;
   }
 
-  private car(id: number, depart: number, route: Edge[], idx: number, lane: number, s: number, v: number, speedFactor: number): Car {
+  private car(id: number, depart: number, route: Edge[], idx: number, lane: number, s: number, v: number, speedFactor: number, kind: Kind = 'car'): Car {
     const car: Car = {
       id, depart, route, idx, lane, s, v, a: 0, speedFactor,
-      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0, bx: 0, bz: 0, blend: 0, glide: 1, room: Infinity, signal: -1,
+      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0, bx: 0, bz: 0, blend: 0, glide: 1, room: Infinity, signal: -1, kind,
     };
     this.byId.set(id, car);
     this.count++;
@@ -334,28 +350,28 @@ export class Sim {
       const lane = this.laneOn(first, route[1]);
       const list = this.lanes.get(first.id)![lane]!;
       const rear = list[list.length - 1];
-      if ((rear && rear.s < CAR.length + CAR.minGap) || this.arriving(first, lane)) { i++; continue; }
+      if ((rear && rear.s < lengthOf(rear) + CAR.minGap) || this.arriving(first, lane, CAR.length)) { i++; continue; }
       const factor = trip.speedFactor ?? 1;
       list.push(this.car(trip.id, trip.depart, route, 0, lane, 0, rear ? Math.min(rear.v, first.speed * factor) : first.speed * factor, factor));
       this.pending.splice(i, 1);
     }
   }
 
-  private arriving(edge: Edge, lane: number): boolean {
+  private arriving(edge: Edge, lane: number, length: number): boolean {
     for (const k of this.net.junctions.get(edge.from) ?? []) {
       if (k.connector!.to === edge && k.connector!.dstLane === lane && this.lanes.get(k.id)?.[0]?.length) return true;
     }
     for (const from of this.net.into.get(edge.from) ?? []) {
       for (const list of this.lanes.get(from.id)!) {
         const c = list[0];
-        if (c && from.length - c.s < CAR.length + CAR.minGap + CAR.jam && c.route[c.idx + 1] === edge) return true;
+        if (c && from.length - c.s < length + kindOf(c).minGap + kindOf(c).jam && c.route[c.idx + 1] === edge) return true;
       }
     }
     return false;
   }
 
   private stopsFor(c: Car, edge: Edge): boolean {
-    return !!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), edge.length - c.s, c.v, CAR.comfortDecel);
+    return !!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), edge.length - c.s, c.v, kindOf(c).comfortDecel);
   }
 
   private lanesOf(e: Edge): Car[][] {
@@ -376,12 +392,17 @@ export class Sim {
     return (this.net.junctions.get(node) ?? []).filter((k) => this.lanes.get(k.id)?.[0]?.length);
   }
 
-  private roomAfter(conn: Edge, box: Edge[]): boolean {
+  private roomAfter(conn: Edge, box: Edge[], c: Car): boolean {
     const { to, dstLane } = conn.connector!;
     const rear = this.lanesOf(to)[dstLane]!.at(-1);
-    let space = rear ? rear.s - CAR.length + rear.v * YIELD.foresee : to.length;
-    for (const k of box) if (k.connector!.to === to && k.connector!.dstLane === dstLane) space -= this.lanes.get(k.id)![0]!.length * (CAR.length + CAR.minGap);
-    return space >= Math.min(CAR.length + CAR.minGap, to.length);
+    let space = rear ? rear.s - lengthOf(rear) + rear.v * YIELD.foresee : to.length;
+    for (const k of box) {
+      if (k.connector!.to !== to || k.connector!.dstLane !== dstLane) continue;
+      let used = 0;
+      for (const x of this.lanes.get(k.id)![0]!) used += lengthOf(x) + kindOf(x).minGap;
+      space -= used;
+    }
+    return space >= Math.min(lengthOf(c) + kindOf(c).minGap, to.length);
   }
 
   private blocks(k: Edge, conn: Edge): boolean {
@@ -389,7 +410,7 @@ export class Sim {
     const f = this.net.foe(k, conn);
     if (!f) return false;
     const last = this.lanes.get(k.id)![0]!.at(-1);
-    return !!last && last.s - CAR.length < f.outA + YIELD.clearance;
+    return !!last && last.s - lengthOf(last) < f.outA + YIELD.clearance;
   }
 
   private control() {
@@ -412,7 +433,7 @@ export class Sim {
           }
           const conn = this.net.connector(from, c.lane, to);
           box ??= this.occupied(node);
-          if (!this.roomAfter(conn, box)) { c.yield = true; c.waitingFor = WAIT.noRoom; continue; }
+          if (!this.roomAfter(conn, box, c)) { c.yield = true; c.waitingFor = WAIT.noRoom; continue; }
           cands.push({
             c, conn, eta: dist / Math.max(c.v, 2),
             committed: (c.v * c.v) / (2 * YIELD.commitDecel) > dist,
@@ -477,7 +498,7 @@ export class Sim {
           let dist = edge.length - c.s;
           let zone = Math.min(edge.length, Math.max(LANES.zone, edge.speed * LANES.zoneSeconds));
           const look = Math.max(LANES.zone, edge.speed * LANES.zoneSeconds);
-          const blocked = this.blocksOn.has(edge.id) ? this.blockedLanes(edge, c.s, look) : 0;
+          const blocked = this.blocksOn.has(edge.id) ? this.blockedLanes(edge, c.s, look, lengthOf(c)) : 0;
           if (blocked) {
             const free = ((1 << edge.totalLanes) - 1) & ~blocked, b = blocked & (1 << c.lane) ? this.blockAhead(edge, c.lane, c.s) : undefined;
             if (b && free) { mask = mask & free || free; dist = b.s0 - c.s; zone = look; }
@@ -503,17 +524,17 @@ export class Sim {
             const target = lanes[tl]!;
             const i = this.slot(target, c.s);
             const ahead = target[i - 1], behind = target[i];
-            if (ahead && ahead.s - CAR.length - c.s < LANES.minGap) continue;
-            if (behind && c.s - CAR.length - behind.s < LANES.minGap) continue;
+            if (ahead && ahead.s - lengthOf(ahead) - c.s < LANES.minGap) continue;
+            if (behind && c.s - lengthOf(c) - behind.s < LANES.minGap) continue;
             const v0 = edge.speed * c.speedFactor;
             const front = ahead ? undefined : this.gapAhead(c, edge, tl);
             const gained = ahead
-              ? idm(c.v, v0, ahead.s - CAR.length - c.s, c.v - ahead.v)
-              : idm(c.v, v0, front!.gap, front!.dv);
+              ? idm(kindOf(c), c.v, v0, ahead.s - lengthOf(ahead) - c.s, c.v - ahead.v)
+              : idm(kindOf(c), c.v, v0, front!.gap, front!.dv);
             let gain = gained - c.a;
             if (edge.merging && dist < MERGE.zone + MERGE.courtesyAhead) gain += tl === 0 ? -MERGE.courtesy : c.lane === 0 ? MERGE.courtesy : 0;
             if (behind) {
-              const forced = idm(behind.v, edge.speed * behind.speedFactor, c.s - CAR.length - behind.s, behind.v - c.v);
+              const forced = idm(kindOf(behind), behind.v, edge.speed * behind.speedFactor, c.s - lengthOf(c) - behind.s, behind.v - c.v);
               if (forced < -(mandatory ? LANES.mandatorySafeDecel : LANES.safeDecel)) continue;
               gain += LANES.politeness * (forced - behind.a);
             }
@@ -550,7 +571,7 @@ export class Sim {
               if (x.s >= along) ahead = x;
               else { behind = x; break; }
             }
-            const room = ahead ? ahead.s - CAR.length - along : Infinity, back = behind ? along - CAR.length - behind.s : Infinity;
+            const room = ahead ? ahead.s - lengthOf(ahead) - along : Infinity, back = behind ? along - lengthOf(c) - behind.s : Infinity;
             if (ahead && room < back) v0 = Math.max(1, Math.min(v0, ahead.v - MERGE.seek));
             else if (ahead) v0 = Math.max(1, Math.min(v0, ahead.v + MERGE.seek));
           }
@@ -559,18 +580,18 @@ export class Sim {
           if (lead) {
             c.hold = false;
             c.room = Infinity;
-            c.a = Math.min(idm(c.v, v0, lead.s - CAR.length - c.s, c.v - lead.v), coop);
+            c.a = Math.min(idm(kindOf(c), c.v, v0, lead.s - lengthOf(lead) - c.s, c.v - lead.v), coop);
             if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
             return;
           }
           const { gap, dv, hold } = this.gapAhead(c, edge, c.lane);
           c.hold = hold;
-          c.room = hold ? gap : gap - CAR.jam;
-          c.a = Math.min(idm(c.v, v0, gap, dv), coop);
+          c.room = hold ? gap : gap - kindOf(c).jam;
+          c.a = Math.min(idm(kindOf(c), c.v, v0, gap, dv), coop);
           const dist = edge.length - c.s;
           if (!edge.connector && c.idx < c.route.length - 1 && dist < TURN.anticipate) {
             const vt = this.net.connector(edge, c.lane, c.route[c.idx + 1]!).speed * c.speedFactor;
-            if (c.v > vt) c.a = Math.min(c.a, Math.max(-CAR.maxDecel, (vt * vt - c.v * c.v) / (2 * Math.max(dist, 1))));
+            if (c.v > vt) c.a = Math.min(c.a, Math.max(-kindOf(c).maxDecel, (vt * vt - c.v * c.v) / (2 * Math.max(dist, 1))));
           }
           if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
         });
@@ -588,7 +609,7 @@ export class Sim {
         if (y.signal === c.lane && y.s < c.s + LANES.letIn && (!x || y.s < x.s)) x = y;
       }
     }
-    return x ? Math.max(-LANES.letInDecel, idm(c.v, v0, x.s - CAR.length - c.s, c.v - x.v)) : 0;
+    return x ? Math.max(-LANES.letInDecel, idm(kindOf(c), c.v, v0, x.s - lengthOf(x) - c.s, c.v - x.v)) : 0;
   }
 
   private cooperate(c: Car, edge: Edge, v0: number): number {
@@ -599,8 +620,8 @@ export class Sim {
           const dist = ramp.length - r.s;
           if (dist > MERGE.zone) break;
           const along = edge.length - dist;
-          if (r.v < MERGE.coopMinSpeed || r.waitingFor === c.id || along <= c.s + CAR.length || along > c.s + MERGE.coopAhead) continue;
-          const want = Math.max(-MERGE.coopDecel, idm(c.v, v0, along - CAR.length - c.s, c.v - r.v));
+          if (r.v < MERGE.coopMinSpeed || r.waitingFor === c.id || along <= c.s + lengthOf(r) || along > c.s + MERGE.coopAhead) continue;
+          const want = Math.max(-MERGE.coopDecel, idm(kindOf(c), c.v, v0, along - lengthOf(r) - c.s, c.v - r.v));
           a = a ? Math.min(a, want) : want;
         }
       }
@@ -614,16 +635,16 @@ export class Sim {
     const next = c.route[c.idx + 1]!;
     if (edge.connector) {
       const rear = this.lanesOf(next)[edge.connector.dstLane]!.at(-1);
-      return rear ? { gap: dist + rear.s - CAR.length, dv: c.v - rear.v, hold: false } : { gap: Infinity, dv: 0, hold: false };
+      return rear ? { gap: dist + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false } : { gap: Infinity, dv: 0, hold: false };
     }
     const wrongLane = !(allowedLanes(edge, next) & (1 << lane)) && dist < LANES.waitAt && c.stuck < LANES.giveUp;
     if (this.stopsFor(c, edge) || (lane === c.lane && c.yield) || wrongLane) return { gap: dist, dv: c.v, hold: true };
     const k = this.net.connector(edge, lane, next);
     const inBox = this.lanesOf(k)[0]!.at(-1);
-    if (inBox) return { gap: dist + inBox.s - CAR.length, dv: c.v - inBox.v, hold: false };
+    if (inBox) return { gap: dist + inBox.s - lengthOf(inBox), dv: c.v - inBox.v, hold: false };
     const rear = this.lanesOf(next)[k.connector!.dstLane]!.at(-1);
     if (!rear) return { gap: Infinity, dv: 0, hold: false };
-    return { gap: dist + k.length + rear.s - CAR.length, dv: c.v - rear.v, hold: false };
+    return { gap: dist + k.length + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false };
   }
 
   private move() {
@@ -638,7 +659,7 @@ export class Sim {
           const v = Math.max(0, c.v + c.a * dt);
           let s = c.s + ((c.v + v) / 2) * dt;
           c.v = v;
-          const byLead = lead ? lead.s - CAR.length - CAR.jam : Infinity, byRoom = c.s + c.room;
+          const byLead = lead ? lead.s - lengthOf(lead) - kindOf(c).jam : Infinity, byRoom = c.s + c.room;
           if (s > Math.min(byLead, byRoom)) {
             s = Math.max(c.s, Math.min(byLead, byRoom));
             c.v = byLead <= byRoom ? Math.min(c.v, lead!.v) : Math.min(c.v, (s - c.s) / dt);
@@ -668,22 +689,22 @@ export class Sim {
           if (dist > MERGE.zone) break;
           if (c.route[c.idx + 1]?.from !== ramp.to) continue;
           const s = main.length - dist;
-          if (s < CAR.length) continue;
+          if (s < lengthOf(c)) continue;
           const safe = MERGE.safeDecel + (MERGE.urgentDecel - MERGE.safeDecel) * (1 - dist / MERGE.zone);
           const i = this.slot(target, s);
           const ahead = target[i - 1], behind = target[i];
           const v0 = main.speed * c.speedFactor;
           if (ahead) {
-            const gap = ahead.s - CAR.length - s;
-            if (gap < MERGE.minGap || idm(c.v, v0, gap, c.v - ahead.v) < -safe) continue;
+            const gap = ahead.s - lengthOf(ahead) - s;
+            if (gap < MERGE.minGap || idm(kindOf(c), c.v, v0, gap, c.v - ahead.v) < -safe) continue;
           } else {
             const next = c.route[c.idx + 1]!;
             const rear = this.lanesOf(next)[this.laneOn(next, c.route[c.idx + 2])]!.at(-1);
-            if (rear && idm(c.v, v0, main.length - s + rear.s - CAR.length, c.v - rear.v) < -safe) continue;
+            if (rear && idm(kindOf(c), c.v, v0, main.length - s + rear.s - lengthOf(rear), c.v - rear.v) < -safe) continue;
           }
           if (behind) {
-            const gap = s - CAR.length - behind.s;
-            if (gap < MERGE.minGap || idm(behind.v, main.speed * behind.speedFactor, gap, behind.v - c.v) < -safe) continue;
+            const gap = s - lengthOf(c) - behind.s;
+            if (gap < MERGE.minGap || idm(kindOf(behind), behind.v, main.speed * behind.speedFactor, gap, behind.v - c.v) < -safe) continue;
           }
           const [ox, oz] = lanePoint(ramp, c.s, laneOffset(ramp, c.lane));
           const [nx, nz] = lanePoint(main, s, laneOffset(main, 0));
@@ -709,7 +730,7 @@ export class Sim {
     let best: Edge[] | undefined, cost = Infinity;
     for (const o of this.net.out.get(from.to) ?? []) {
       if (o === planned || o.base === from.base || !(allowedLanes(from, o) & (1 << c.lane))) continue;
-      if (box && !this.roomAfter(this.net.connector(from, c.lane, o), box)) continue;
+      if (box && !this.roomAfter(this.net.connector(from, c.lane, o), box, c)) continue;
       const path = o.to === dest ? [] : router.path(o.to, dest);
       if (!path) continue;
       const edges = path.map((id) => this.net.edge(id));
@@ -761,12 +782,12 @@ export class Sim {
           const target = this.lanesOf(into)[lane]!;
           const rear = target[target.length - 1];
           const s = c.s - edge.length;
-          let free = rear ? rear.s - CAR.length : Infinity;
+          let free = rear ? rear.s - lengthOf(rear) : Infinity;
           if (!rear && into.connector) {
             const out = this.lanesOf(next)[into.connector.dstLane]!.at(-1);
-            if (out) free = into.length + out.s - CAR.length;
+            if (out) free = into.length + out.s - lengthOf(out);
           }
-          if (free - s < CAR.jam) { c.s = edge.length; c.v = 0; this.blocked++; break; }
+          if (free - s < kindOf(c).jam) { c.s = edge.length; c.v = 0; this.blocked++; break; }
           list.shift();
           this.stats.get(id)!.out++;
           if (!edge.connector) {

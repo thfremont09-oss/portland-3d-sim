@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { KINDS, Sim, type Trip } from '../src/engine';
+import { Network } from '../src/network';
+import { corridor, drawnOverlaps } from './fixtures';
+
+const spaced = (sim: Sim) => {
+  for (const lanes of sim.lanes.values()) for (const l of lanes) for (let i = 1; i < l.length; i++) {
+    expect(l[i - 1]!.s - l[i]!.s).toBeGreaterThanOrEqual(KINDS[l[i - 1]!.kind].length - 1e-6);
+  }
+  expect(drawnOverlaps(sim)).toEqual([]);
+};
+
+describe('vehicle kinds', () => {
+  it('keeps the car values for cars and the SUMO class values for buses and trucks', () => {
+    expect(KINDS.car).toEqual({ length: 4.5, minGap: 1.5, headway: 1.0, accel: 2.5, comfortDecel: 2.5, maxDecel: 9, jam: 0.5 });
+    expect([KINDS.bus.length, KINDS.bus.accel, KINDS.bus.comfortDecel]).toEqual([12, 1.2, 4]);
+    expect([KINDS.truck.length, KINDS.truck.accel, KINDS.truck.comfortDecel]).toEqual([7.1, 1.3, 4]);
+  });
+
+  for (const green of [false, true]) {
+    it(`a 12 m bus with cars ahead and behind never overlaps them (${green ? 'green' : 'red'} light)`, () => {
+      const sim = new Sim(new Network(corridor(green)));
+      expect(sim.place(100, [1, 2], 0, 150, 8)).toBe(true);
+      expect(sim.place(101, [1, 2], 0, 150 - 4.5 - 1.5 + 1, 8, undefined, 1, 'bus')).toBe(false);
+      expect(sim.place(101, [1, 2], 0, 120, 8, undefined, 1, 'bus')).toBe(true);
+      expect(sim.place(102, [1, 2], 0, 120 - 12 - 1.5 + 1, 8)).toBe(false);
+      const trips: Trip[] = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, depart: i * 1.5, route: [1, 2] }));
+      sim.addTrips(trips);
+      for (let i = 0; i < 900; i++) {
+        sim.step();
+        if (i % 5 === 0) spaced(sim);
+      }
+      if (green) expect(sim.finished.length).toBe(17);
+      else expect(sim.lanes.get(1)![0]!.map((c) => c.kind).filter((k) => k === 'bus')).toHaveLength(1);
+    });
+  }
+});
