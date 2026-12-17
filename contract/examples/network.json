@@ -1,5 +1,5 @@
 {
-  "version": "0.3",
+  "version": "0.7",
   "nodes": [
     { "id": 1, "x": 0, "z": 0 },
     { "id": 2, "x": 120, "z": 0 },
@@ -7,10 +7,10 @@
   ],
   "edges": [
     { "id": 10, "base": 501, "from": 1, "to": 2, "points": [[0, 0], [120, 0]], "lanes": 2, "speed": 11.2, "oneway": false, "priority": 3, "name": "Congress St", "defaulted": ["lanes"] },
-    { "id": 11, "base": 501, "from": 2, "to": 1, "points": [[120, 0], [0, 0]], "lanes": 2, "speed": 11.2, "oneway": false, "width": 10.7, "reversed": true, "priority": 3, "name": "Congress St", "defaulted": ["lanes"] },
+    { "id": 11, "base": 501, "from": 2, "to": 1, "points": [[120, 0], [0, 0]], "lanes": 2, "speed": 11.2, "oneway": false, "width": 10.7, "reversed": true, "priority": 3, "bay": 30, "name": "Congress St", "defaulted": ["lanes"] },
     { "id": 12, "base": 502, "from": 3, "to": 2, "points": [[120, -90], [120, 0]], "lanes": 1, "speed": 11.2, "oneway": true, "priority": 1, "name": "Elm St", "defaulted": ["speed"] }
   ],
   "signals": [
-    { "node": 2, "offset": 0, "yellow": 3, "phases": [{ "duration": 30, "green": [10] }, { "duration": 25, "green": [12] }] }
+    { "node": 2, "offset": 0, "yellow": 3, "source": "estimated", "phases": [{ "duration": 30, "green": [10] }, { "duration": 25, "green": [12] }] }
   ]
 }

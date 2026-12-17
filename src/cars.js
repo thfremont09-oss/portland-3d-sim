@@ -24,8 +24,11 @@ export class Cars {
   }
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
-    this.g = g; this.res = res; this.routes = new RouteSampler(g, zones, od, res);
-    this.sim = new Sim(new Network(toSpec(g, this.net, this.both)), DT); this.due = 0; this.info.clear(); this.setLevel(this.level ?? 1, true);
+    this.g = g; this.res = res;
+    const old = this.sim; this.sim = new Sim(new Network(toSpec(g, this.net, this.both, res.v)), DT);
+    this.routes = new RouteSampler(g, zones, od, res, this.sim.net);
+    if (old) { this.edit = this.sim.carryOver(old); for (const id of this.info.keys()) if (!this.sim.byId.has(id)) this.info.delete(id); } else { this.due = 0; this.info.clear(); }
+    this.setLevel(this.level ?? 1, true);
   }
   setLevel(level) {
     this.level = level; const { g, res, sim } = this; if (!g) return; let onRoad = 0;
@@ -37,12 +40,14 @@ export class Cars {
   spawn(any) {
     const r = this.routes.route(Math.random); if (!r || !r.length) return; const k = any ? this.routes.startOn(r, Math.random) : 0;
     const e = this.sim.net.edge(r[k]), id = this.nextId++;
-    if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5)) this.info.set(id, { color: Cars.paint(), big: Math.random() < .06 });
+    if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5, undefined, .85 + Math.random() * .3)) this.info.set(id, { color: Cars.paint(), big: Math.random() < .06 });
   }
   drop(id) { this.sim.remove(id); this.info.delete(id); }
   join(a, s, color) {
+    const e = this.sim.net.edges.get(a); if (!e) return false;
+    s = Math.min(e.length, Math.max(0, s - e.trimStart));
     let r = [a]; for (const c of this.sim.byId.values()) { const i = c.route.findIndex((e, j) => j >= c.idx && e.id === a); if (i >= 0) { r = c.route.slice(i).map(e => e.id); break; } }
-    const id = this.nextId++; if (this.sim.place(id, r, 0, s, 1.5)) { this.info.set(id, { color, big: false }); return true; } return false;
+    const id = this.nextId++; if (this.sim.place(id, r, 0, s, 1.5, 0)) { this.info.set(id, { color, big: false }); return true; } return false;
   }
   takeNear(a, s, range) {
     for (const list of this.sim.lanes.get(a) || []) for (const c of list) { const it = this.info.get(c.id); if (it && !it.big && Math.abs(c.s - s) < range) { this.drop(c.id); return it.color; } }

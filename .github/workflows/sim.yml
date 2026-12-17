@@ -2,10 +2,10 @@ name: sim
 
 on:
   pull_request:
-    paths: ['sim/**', 'contract/**', '.github/workflows/sim.yml']
+    paths: ['sim/**', 'contract/**', 'pipeline/**', '.github/workflows/sim.yml']
   push:
     branches: [main]
-    paths: ['sim/**', 'contract/**', '.github/workflows/sim.yml']
+    paths: ['sim/**', 'contract/**', 'pipeline/**', '.github/workflows/sim.yml']
 
 jobs:
   test:
@@ -23,3 +23,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s pipeline/population/tests -t pipeline/population
