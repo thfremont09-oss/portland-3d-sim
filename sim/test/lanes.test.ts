@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Sim, type Trip } from '../src/engine';
-import { laneOffset, Network } from '../src/network';
+import { allowedLanes, laneOffset, Network } from '../src/network';
 import { cross, IN, OUT } from './fixtures';
 
 const wide = (extra = {}) => new Network(cross({}, undefined, { lanes: 2, oneway: true, points: [[-400, 0], [0, 0]], ...extra }));
@@ -52,5 +52,28 @@ describe('lane changes', () => {
     const w = wide({ bay: 60 }).edge(IN.W);
     expect(laneOffset(w, 0)).toBeGreaterThan(laneOffset(w, 1));
     expect(laneOffset(w, 1)).toBeGreaterThan(laneOffset(w, w.bayLane));
+  });
+});
+
+describe('lane use without a straight exit', () => {
+  it('turns share the lanes at a T and use every lane when only one turn exists', () => {
+    const pts = (a: [number, number], b: [number, number]) => [a, b] as [number, number][];
+    const mk = (outs: [number, number][]) => new Network({
+      version: '0.6',
+      nodes: [{ id: 1, x: -200, z: 0 }, { id: 2, x: 0, z: 0 }, ...outs.map(([x, z], i) => ({ id: 10 + i, x, z }))],
+      edges: [
+        { id: 1, base: 1, from: 1, to: 2, points: pts([-200, 0], [0, 0]), lanes: 3, speed: 11, oneway: true },
+        ...outs.map(([x, z], i) => ({ id: 10 + i, base: 10 + i, from: 2, to: 10 + i, points: pts([0, 0], [x, z]), lanes: 1, speed: 11, oneway: true })),
+      ],
+      signals: [],
+    });
+    const t = mk([[0, 200], [0, -200]]);
+    expect(allowedLanes(t.edge(1), t.edge(10))).toBe(0b011);
+    expect(allowedLanes(t.edge(1), t.edge(11))).toBe(0b110);
+    const only = mk([[0, 200]]);
+    expect(allowedLanes(only.edge(1), only.edge(10))).toBe(0b111);
+    const cross = mk([[0, 200], [0, -200], [200, 0]]);
+    expect(allowedLanes(cross.edge(1), cross.edge(10))).toBe(0b001);
+    expect(allowedLanes(cross.edge(1), cross.edge(11))).toBe(0b100);
   });
 });
