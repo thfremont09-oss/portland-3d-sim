@@ -28,8 +28,8 @@ describe('world-side graph to engine network', () => {
     expect(spec.edges.map((e) => e.priority)).toEqual([3, 3, 1, 1]);
   });
 
-  it('writes contract version 0.9', () => {
-    expect(spec.version).toBe('0.9');
+  it('writes contract version 0.10', () => {
+    expect(spec.version).toBe('0.10');
   });
 
   it('converts node positions from tenths of a meter', () => {

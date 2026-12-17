@@ -60,7 +60,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  const spec: NetworkSpec = { version: '0.9', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  const spec: NetworkSpec = { version: '0.10', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
   if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0, turns && ((a, b) => turns.get(turnKey(a, b)) ?? 0));
   return spec;
 }

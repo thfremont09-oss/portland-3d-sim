@@ -9,7 +9,8 @@
     "bench": "esbuild bench/bench.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.out.mjs && node bench/.out.mjs ../public/data/net.json",
     "compare": "esbuild bench/compare.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.compare.mjs && node bench/.compare.mjs ../public/data/net.json",
     "day": "esbuild bench/day.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.day.mjs && node bench/.day.mjs",
-    "calibrate": "esbuild bench/calibrate.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.calibrate.mjs && node bench/.calibrate.mjs"
+    "calibrate": "esbuild bench/calibrate.ts --bundle --platform=node --format=esm --log-level=warning --outfile=bench/.calibrate.mjs && node bench/.calibrate.mjs",
+    "buses": "esbuild bench/buses.ts --bundle --platform=node --format=esm --log-level=warning | node --input-type=module -"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
