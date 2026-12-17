@@ -95,23 +95,13 @@ const lane = p => { const a = arcs(p), g = cars.g; return a.find(i => (g.dir[i] 
 function leave(p) { p.move = { dir: 1, t: 0, d: 1.5 }; moving.add(p); }
 function join(p) {
   const a = lane(p), c = cars;
-  if (a !== undefined && c.q_?.[a]) {
-    const L = net.edges[p.g.e].L, s = clamp((c.g.dir[a] > 0 ? p.s : L - p.s) + 5, 0, L - 1), q = c.q_[a];
-    if (!q.some(o => Math.abs(o.s - s) < 7)) {
-      const like = c.cars.find(o => o.r.indexOf(a, o.k) >= 0), r = like ? like.r.slice(like.r.indexOf(a, like.k)) : [a];
-      const car = { r, k: 0, a, s, v: 1.5, ln: 0, stuck: 0, big: false, id: 0, color: p.car };
-      q.push(car); q.sort((x, y) => y.s - x.s); c.cars.push(car);
-    }
-  }
+  if (a !== undefined && c.sim) { const L = net.edges[p.g.e].L; c.join(a, clamp((c.g.dir[a] > 0 ? p.s : L - p.s) + 5, 0, L - 1), p.car); }
   p.car = null;
 }
 function arrive(p) {
-  const a = lane(p), c = cars, q = a === undefined ? null : c.q_?.[a];
+  const a = lane(p), c = cars;
   let paintIt = null;
-  if (q) {
-    const L = net.edges[p.g.e].L, s = c.g.dir[a] > 0 ? p.s : L - p.s, k = q.findIndex(o => !o.big && Math.abs(o.s - s) < 12);
-    if (k >= 0) { const o = q.splice(k, 1)[0]; paintIt = o.color; c.cars.splice(c.cars.indexOf(o), 1); }
-  }
+  if (a !== undefined && c.sim) { const L = net.edges[p.g.e].L; paintIt = c.takeNear(a, c.g.dir[a] > 0 ? p.s : L - p.s, 12); }
   if (!paintIt && a !== undefined && Math.random() > .25) return false; // wait for a passing car
   p.car = paintIt || Cars.paint(); paint(p);
   p.move = { dir: -1, t: 0, d: 1.7 }; moving.add(p);
