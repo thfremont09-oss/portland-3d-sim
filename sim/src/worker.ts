@@ -25,8 +25,8 @@ function stop() {
 
 function post() {
   if (!sim) return;
-  const data = sim.frame(), marks = sim.marks();
-  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data, marks }, [data.buffer, marks.buffer]);
+  const data = sim.frame(), marks = sim.marks(), kinds = sim.kinds();
+  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data, marks, kinds }, [data.buffer, marks.buffer, kinds.buffer]);
 }
 
 ctx.onmessage = (e: MessageEvent<In>) => {

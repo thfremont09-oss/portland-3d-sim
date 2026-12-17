@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KINDS, Sim, type Trip } from '../src/engine';
+import { FRAME_STRIDE, KINDS, Sim, type Trip } from '../src/engine';
 import { Network } from '../src/network';
 import { corridor, drawnOverlaps } from './fixtures';
 
@@ -34,4 +34,20 @@ describe('vehicle kinds', () => {
       else expect(sim.lanes.get(1)![0]!.map((c) => c.kind).filter((k) => k === 'bus')).toHaveLength(1);
     });
   }
+});
+
+describe('kinds in output', () => {
+  it('lines kinds() up with frame()', () => {
+    const sim = new Sim(new Network(corridor(true)));
+    sim.place(1, [1, 2], 0, 20, 5, undefined, 1, 'truck');
+    sim.place(2, [1, 2], 0, 60, 5, undefined, 1, 'bus');
+    sim.place(3, [1, 2], 0, 100, 5);
+    sim.place(4, [1, 2], 1, 30, 5, undefined, 1, 'bus');
+    sim.run(3);
+    const f = sim.frame(), k = sim.kinds();
+    expect(k).toHaveLength(sim.count);
+    const byId = new Map<number, number>();
+    for (let i = 0; i < k.length; i++) byId.set(f[i * FRAME_STRIDE]!, k[i]!);
+    expect(Object.fromEntries(byId)).toEqual({ 1: 2, 2: 1, 3: 0, 4: 1 });
+  });
 });

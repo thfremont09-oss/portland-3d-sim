@@ -189,6 +189,13 @@ export class Sim {
     return out;
   }
 
+  kinds(): Uint8Array {
+    const out = new Uint8Array(this.count);
+    let k = 0;
+    for (const lanes of this.lanes.values()) for (const list of lanes) for (const c of list) out[k++] = KIND_CODE[c.kind];
+    return out;
+  }
+
   place(id: number, routeIds: number[], idx: number, s: number, v: number, lane?: number, speedFactor = 1, kind: Kind = 'car', gap = KINDS[kind].minGap): boolean {
     if (this.byId.has(id)) return false;
     const route = routeIds.map((r) => this.net.edge(r));
