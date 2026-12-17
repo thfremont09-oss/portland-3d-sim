@@ -1,4 +1,4 @@
-# Contract v0.9 (draft)
+# Contract v0.10 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,7 +24,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.9",
+  "version": "0.10",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
                 "lanes", "speed", "oneway", "width", "reversed", "priority", "bay", "name", "defaulted": [field, ...], "busOnly" }],
