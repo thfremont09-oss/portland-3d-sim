@@ -41,7 +41,7 @@ interface Candidate { c: Car; conn: Edge; eta: number; committed: boolean; rank:
 
 export const CAR = { length: 4.5, minGap: 1.5, headway: 1.0, accel: 2.5, comfortDecel: 2.5, maxDecel: 9, jam: 0.5 };
 
-export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, commitDecel: 4, clearance: 1, zipperWait: 4, zipperSpeed: 5 };
+export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, commitDecel: 4, clearance: 1, zipperWait: 1, zipperSpeed: 5, foresee: 1.5 };
 
 export const LANES = {
   duration: 2.5, politeness: 0.3, threshold: 0.2, safeDecel: 4, mandatorySafeDecel: 6,
@@ -308,9 +308,9 @@ export class Sim {
   private roomAfter(conn: Edge, box: Edge[]): boolean {
     const { to, dstLane } = conn.connector!;
     const rear = this.lanesOf(to)[dstLane]!.at(-1);
-    let space = rear ? rear.s - CAR.length : to.length;
+    let space = rear ? rear.s - CAR.length + rear.v * YIELD.foresee : to.length;
     for (const k of box) if (k.connector!.to === to && k.connector!.dstLane === dstLane) space -= this.lanes.get(k.id)![0]!.length * (CAR.length + CAR.minGap);
-    return space >= Math.min(CAR.minGap, to.length) && (rear ? rear.s >= CAR.length + CAR.minGap : true);
+    return space >= Math.min(CAR.length + CAR.minGap, to.length);
   }
 
   private blocks(k: Edge, conn: Edge): boolean {
@@ -350,12 +350,19 @@ export class Sim {
       for (const x of cands) {
         if (x.c.stuck < YIELD.zipperWait) continue;
         const rivals = cands.filter((y) => y !== x && this.net.foe(x.conn, y.conn));
-        if (rivals.length && rivals.every((y) => this.net.foe(x.conn, y.conn)!.merge && y.c.v < YIELD.zipperSpeed)) x.rank = Infinity;
+        if (rivals.length && rivals.every((y) => this.net.foe(x.conn, y.conn)!.merge && (y.c.v < YIELD.zipperSpeed || !y.committed) && y.c.stuck < x.c.stuck)) x.rank = Infinity;
       }
       cands.sort((x, y) => Number(y.committed) - Number(x.committed) || y.rank - x.rank || x.eta - y.eta || x.c.id - y.c.id);
-      const granted: Candidate[] = [];
+      const granted: Candidate[] = [], claims: Candidate[] = [];
       for (const x of cands) {
-        if (box!.some((k) => this.blocks(k, x.conn))) { x.c.yield = true; x.c.waitingFor = WAIT.clearing; continue; }
+        if (box!.some((k) => this.blocks(k, x.conn))) {
+          x.c.yield = true;
+          x.c.waitingFor = WAIT.clearing;
+          if (x.rank === Infinity) claims.push(x);
+          continue;
+        }
+        const z = x.committed ? undefined : claims.find((z) => this.net.foe(x.conn, z.conn));
+        if (z) { x.c.yield = true; x.c.waitingFor = z.c.id; continue; }
         const y = granted.find((y) => {
           const f = this.net.foe(x.conn, y.conn);
           return f && y.eta < x.eta + (f.merge ? YIELD.gapMerge : YIELD.gapCross);

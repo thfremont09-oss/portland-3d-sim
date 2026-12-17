@@ -16,7 +16,7 @@ const g = buildGraph(raw); const res = await assign(g, raw.zones, od, { iters: 1
 const flags = new Uint8Array(raw.edges.length); for (let a = 0; a < g.m; a++) flags[g.edge[a]] |= g.dir[a] > 0 ? 1 : 2;
 const net = new Network(toSpec(g, raw as TwinNet, flags.map((b) => (b === 3 ? 1 : 0)), res.v));
 const sim = new Sim(net);
-const sampler = new RouteSampler(g, raw.zones, od, res);
+const sampler = new RouteSampler(g, raw.zones, od, res, net);
 let id = 1;
 const fill = () => {
   const trips: Trip[] = [];

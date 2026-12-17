@@ -40,6 +40,7 @@ export interface Edge extends EdgeSpec {
   inAngle: number;
   outAngle: number;
   exits: number;
+  through?: Edge;
   mergeInto?: Edge;
   merging: boolean;
   fullLength: number;
@@ -56,7 +57,7 @@ export const LANE_WIDTH = 3.2;
 
 export const EXIT = { left: 1, straight: 2, right: 4 } as const;
 
-export const JUNCTION = { maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
+export const JUNCTION = { shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
 
 const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 
@@ -173,6 +174,14 @@ export class Network {
       const inList = this.into.get(e.to) ?? [];
       inList.push(edge);
       this.into.set(e.to, inList);
+    }
+    for (const edge of this.edges.values()) {
+      const outs = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base);
+      if (!outs.length || outs.some((o) => turnBetween(edge, o) === 'straight')) continue;
+      const same = outs.filter((o) => o.name && o.name === edge.name);
+      const pool = same.length ? same : outs.filter((o) => o.priority >= edge.priority);
+      const best = pool.sort((a, b) => Math.abs(deflection(edge, a)) - Math.abs(deflection(edge, b)))[0];
+      if (best && Math.abs(deflection(edge, best)) < JUNCTION.throughBend) edge.through = best;
     }
     for (const edge of this.edges.values()) {
       for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base) edge.exits |= EXIT[turnBetween(edge, o)];
@@ -304,10 +313,13 @@ export function pointAt(edge: Edge, s: number): [number, number, number] {
 
 export type Turn = 'left' | 'right' | 'straight';
 
+function deflection(a: Edge, b: Edge): number {
+  return wrapPi(b.headingIn - a.headingOut);
+}
+
 export function turnBetween(a: Edge, b: Edge): Turn {
-  let d = b.headingIn - a.headingOut;
-  while (d > Math.PI) d -= 2 * Math.PI;
-  while (d < -Math.PI) d += 2 * Math.PI;
+  if (a.through === b) return 'straight';
+  const d = deflection(a, b);
   if (d > 0.5) return 'left';
   if (d < -0.5) return 'right';
   return 'straight';
@@ -337,7 +349,7 @@ export function allowedLanes(edge: Edge, next?: Edge): number {
   if (!next) return regular;
   const turn = turnBetween(edge, next);
   const bay = edge.bayLane >= 0 ? 1 << edge.bayLane : 0;
-  if (edge.exits === EXIT[turn]) return regular | (turn === 'left' ? bay : 0);
+  if (edge.exits === EXIT[turn] || edge.length < JUNCTION.shortLink) return regular | (turn === 'left' ? bay : 0);
   if (!(edge.exits & EXIT.straight) && edge.lanes > 1) {
     const half = Math.ceil(edge.lanes / 2);
     if (turn === 'right') return (1 << half) - 1;

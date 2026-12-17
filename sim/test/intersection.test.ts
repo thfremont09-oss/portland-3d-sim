@@ -92,7 +92,7 @@ describe('yielding', () => {
     expect(s.finished).toHaveLength(30);
     const order = s.crossings!.filter((x) => x.to === OUT.E).map((x) => (x.id < 200 ? 'W' : 'S'));
     const switches = order.slice(1).filter((o, i) => o !== order[i]).length;
-    expect(switches).toBeGreaterThanOrEqual(12);
+    expect(switches).toBeGreaterThanOrEqual(20);
   });
 
   it('clears a busy four-way stop without deadlock and no two cars ever overlap in the box', () => {

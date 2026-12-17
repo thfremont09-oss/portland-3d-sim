@@ -42,7 +42,7 @@ for (let a = 0; a < g.m; a++) flags[g.edge[a]] |= g.dir[a] > 0 ? 1 : 2;
 const both = flags.map((b) => (b === 3 ? 1 : 0));
 const spec = toSpec(g, raw as TwinNet, both, res.v);
 const net = new Network(spec);
-const sampler = new RouteSampler(g, raw.zones, od, res);
+const sampler = new RouteSampler(g, raw.zones, od, res, net);
 
 let jam = 0;
 for (const e of net.edges.values()) jam += (e.length * e.lanes) / (CAR.length + CAR.minGap);
