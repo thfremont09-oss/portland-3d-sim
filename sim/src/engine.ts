@@ -832,8 +832,8 @@ export class Sim {
           c.room = hold ? gap : gap - kindOf(c).jam;
           c.a = Math.min(idm(kindOf(c), c.v, v0, gap, dv), coop);
           const dist = edge.length - c.s;
-          if (!edge.connector && c.idx < c.route.length - 1 && dist < TURN.anticipate) {
-            const vt = this.net.connector(edge, c.lane, c.route[c.idx + 1]!).speed * c.speedFactor;
+          if (c.idx < c.route.length - 1 && dist < TURN.anticipate) {
+            const next = c.route[c.idx + 1]!, vt = (edge.connector ? next.speed : this.net.connector(edge, c.lane, next).speed) * c.speedFactor;
             if (c.v > vt) c.a = Math.min(c.a, Math.max(-kindOf(c).maxDecel, (vt * vt - c.v * c.v) / (2 * Math.max(dist, 1))));
           }
           this.aside(c, edge, v0);

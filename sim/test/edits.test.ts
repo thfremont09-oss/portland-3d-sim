@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MARK_STRIDE, Sim, type Trip } from '../src/engine';
 import { Network, type NetworkSpec } from '../src/network';
 import { Router } from '../src/router';
-import { grid } from './fixtures';
+import { cross, grid, IN, OUT } from './fixtures';
 
 function busy() {
   const { spec, route } = grid(4, 120);
@@ -127,5 +127,16 @@ describe('live street events', () => {
     for (const c of sim.byId.values()) expect(c.v).toBeLessThanOrEqual(6 + 0.05);
     sim.setSpeed(1);
     expect(sim.net.edge(1).speed).toBe(15);
+  });
+
+  it('cars slow down in the junction before a street whose limit was lowered', () => {
+    const sim = new Sim(new Network(cross({ W: 3, E: 3 })));
+    sim.net.connector(sim.net.edge(IN.W), 0, sim.net.edge(OUT.E));
+    sim.setSpeed(OUT.E, 5);
+    sim.place(1, [IN.W, OUT.E], 0, 40, 12);
+    let entry = 0;
+    for (let i = 0; i < 400 && !entry; i++) { sim.step(); const c = sim.byId.get(1); if (c?.route[c.idx]!.id === OUT.E) entry = c.v; }
+    expect(entry).toBeGreaterThan(0);
+    expect(entry).toBeLessThanOrEqual(5 * 1.05);
   });
 });
