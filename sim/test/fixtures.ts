@@ -1,3 +1,4 @@
+import { FRAME_STRIDE, type Sim } from '../src/engine';
 import type { EdgeSpec, NetworkSpec, SignalSpec } from '../src/network';
 
 export function corridor(greenForCorridor: boolean): NetworkSpec {
@@ -69,4 +70,28 @@ export function cross(priority: Partial<Record<Arm, number>> = {}, signal?: Sign
     ];
   });
   return { version: '0.3', nodes, edges, signals: signal ? [{ node: 0, offset: 0, yellow: 3, phases: signal }] : [] };
+}
+
+const corners = (x: number, z: number, h: number): [number, number][] => {
+  const fx = Math.cos(h), fz = -Math.sin(h), rx = Math.sin(h), rz = Math.cos(h);
+  return ([[1, 1], [1, -1], [-1, -1], [-1, 1]] as const).map(([a, b]) => [x + fx * a * 2.2 + rx * b * 0.85, z + fz * a * 2.2 + rz * b * 0.85]);
+};
+
+const apart = (a: [number, number][], b: [number, number][]) => {
+  for (const poly of [a, b]) for (let i = 0; i < 4; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % 4]!, nx = q[1] - p[1], nz = p[0] - q[0];
+    const pa = a.map(([x, z]) => x * nx + z * nz), pb = b.map(([x, z]) => x * nx + z * nz);
+    if (Math.max(...pa) <= Math.min(...pb) || Math.max(...pb) <= Math.min(...pa)) return true;
+  }
+  return false;
+};
+
+export function drawnOverlaps(sim: Sim): [number, number][] {
+  const f = sim.frame(0), n = f.length / FRAME_STRIDE, out: [number, number][] = [];
+  const boxes = Array.from({ length: n }, (_, i) => corners(f[i * FRAME_STRIDE + 1]!, f[i * FRAME_STRIDE + 2]!, f[i * FRAME_STRIDE + 3]!));
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (Math.abs(f[i * FRAME_STRIDE + 1]! - f[j * FRAME_STRIDE + 1]!) > 6 || Math.abs(f[i * FRAME_STRIDE + 2]! - f[j * FRAME_STRIDE + 2]!) > 6) continue;
+    if (!apart(boxes[i]!, boxes[j]!)) out.push([f[i * FRAME_STRIDE]!, f[j * FRAME_STRIDE]!]);
+  }
+  return out;
 }
