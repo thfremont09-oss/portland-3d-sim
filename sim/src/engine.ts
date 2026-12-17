@@ -136,7 +136,7 @@ export class Sim {
   gaveUp = 0;
   crossings: Crossing[] | null = null;
   readonly events: SimEvent[] = [];
-  onStop?: (vehicle: Car, stopIndex: number) => number;
+  onStop?: (vehicle: Car, stopIndex: number, clock: number) => number;
   private steps = 0;
   private pending: Trip[] = [];
   private time = 0;
@@ -498,7 +498,7 @@ export class Sim {
       }
       if (this.nextStop(c) !== c.idx || c.v > Math.min(SLOW, kindOf(c).comfortDecel * this.dt) || c.stops[c.next]!.s - c.s > STOP.reach) continue;
       this.events.push({ type: 'stop', id: c.id, stop: c.next, clock: this.time });
-      c.dwell = this.onStop ? this.onStop(c, c.next) : c.stops[c.next]!.dwell;
+      c.dwell = this.onStop ? this.onStop(c, c.next, this.time) : c.stops[c.next]!.dwell;
       if (!(c.dwell > 0)) this.leave(c);
     }
   }

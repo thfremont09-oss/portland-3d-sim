@@ -70,7 +70,6 @@ export class Transit {
   log: BusLog = Transit.empty();
   private days = new Map<ServiceDay, Run[]>();
   private live = new Map<number, Bus>();
-  private sim?: Sim;
   private chained?: Sim['onStop'];
   private where: Point[];
   private people: Person[];
@@ -186,7 +185,6 @@ export class Transit {
   serve(sim: Sim, day: ServiceDay, until: number): Placed {
     this.clear(sim);
     if (sim.onStop !== this.onStop) { this.chained = sim.onStop; sim.onStop = this.onStop; }
-    this.sim = sim;
     const now = sim.clock, out: Placed = { scheduled: 0, placed: 0, missed: 0 };
     for (const run of this.runs(day)) {
       const id = BUS.firstId + run.trip;
@@ -271,9 +269,9 @@ export class Transit {
     return false;
   }
 
-  private onStop = (v: Car, i: number): number => {
+  private onStop = (v: Car, i: number, clock: number): number => {
     const bus = this.live.get(v.id);
-    if (!bus) return this.chained ? this.chained(v, i) : v.stops[i]!.dwell;
+    if (!bus) return this.chained ? this.chained(v, i, clock) : v.stops[i]!.dwell;
     const k = bus.served[i]!, { run } = bus, { line } = run;
     const left = bus.left, { on, off } = this.ride(bus, k);
     const log = this.log;
@@ -282,7 +280,7 @@ export class Transit {
     if (bus.load > log.peak) { log.peak = bus.load; log.peakLine = line.name; }
     const service = BUS.door + Math.max(on * (BUS.board + (bus.load > BUS.seats ? BUS.standee : 0)), off * BUS.alight);
     log.dwell.push(service);
-    const clock = this.sim!.clock, sched = run.times[k]!;
+    const sched = run.times[k]!;
     const dwell = k === 0 && line.gi < 0 ? Math.max(service, wrap(sched - clock)) : service;
     log.departures.push({ line: line.name, stop: line.stops[k]!, sched, late: wrap(clock + dwell - sched) });
     return dwell;
