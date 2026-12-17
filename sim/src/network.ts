@@ -41,6 +41,7 @@ export interface Edge extends EdgeSpec {
   outAngle: number;
   exits: number;
   through?: Edge;
+  branchLanes?: Map<number, number>;
   mergeInto?: Edge;
   merging: boolean;
   fullLength: number;
@@ -57,7 +58,7 @@ export const LANE_WIDTH = 3.2;
 
 export const EXIT = { left: 1, straight: 2, right: 4 } as const;
 
-export const JUNCTION = { shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
+export const JUNCTION = { mergeSpeed: 20, mergeLength: 60, shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
 
 const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 
@@ -185,13 +186,23 @@ export class Network {
     }
     for (const edge of this.edges.values()) {
       for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base) edge.exits |= EXIT[turnBetween(edge, o)];
+      const straight = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && turnBetween(edge, o) === 'straight');
+      if (straight.length < 2 || edge.lanes < 2) continue;
+      const main = straight.reduce((a, b) => (b.priority * 100 + b.lanes > a.priority * 100 + a.lanes ? b : a));
+      for (const o of straight) {
+        if (o === main || o.priority >= main.priority) continue;
+        const k = Math.max(1, Math.min(o.lanes, edge.lanes - 1)), all = (1 << edge.lanes) - 1;
+        const right = deflection(edge, o) < deflection(edge, main);
+        (edge.branchLanes ??= new Map()).set(o.id, right ? (1 << k) - 1 : all & ~((1 << (edge.lanes - k)) - 1));
+      }
     }
     for (const r of this.edges.values()) {
       const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base);
       if (outs.length !== 1) continue;
       const o = outs[0]!;
       const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && m.priority > r.priority && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
-      if (mains.length === 1) { r.mergeInto = mains[0]; mains[0]!.merging = true; }
+      const m = mains[0];
+      if (mains.length === 1 && Math.max(m!.speed, r.speed) >= JUNCTION.mergeSpeed && m!.length >= JUNCTION.mergeLength) { r.mergeInto = m; m!.merging = true; }
     }
     for (const s of spec.signals) {
       const signal: Signal = { ...s, cycle: s.phases.reduce((t, ph) => t + ph.duration, 0) };
@@ -349,6 +360,8 @@ export function allowedLanes(edge: Edge, next?: Edge): number {
   if (!next) return regular;
   const turn = turnBetween(edge, next);
   const bay = edge.bayLane >= 0 ? 1 << edge.bayLane : 0;
+  const branch = edge.branchLanes?.get(next.id);
+  if (branch) return branch;
   if (edge.exits === EXIT[turn] || edge.length < JUNCTION.shortLink) return regular | (turn === 'left' ? bay : 0);
   if (!(edge.exits & EXIT.straight) && edge.lanes > 1) {
     const half = Math.ceil(edge.lanes / 2);

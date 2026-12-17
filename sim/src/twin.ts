@@ -32,7 +32,7 @@ const PRIORITY: Record<string, number> = {
   'Minor Arterial': 3, 'Major Collector': 2, Local: 1,
 };
 
-export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, volume?: ArrayLike<number>): NetworkSpec {
+export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, volume?: ArrayLike<number>, turns?: Map<number, number>): NetworkSpec {
   const inDeg = new Uint8Array(g.n), outDeg = new Uint8Array(g.n);
   for (let a = 0; a < g.m; a++) { inDeg[g.to[a]!]!++; outDeg[g.from[a]!]!++; }
   const edges: EdgeSpec[] = [];
@@ -61,8 +61,32 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
     };
   });
   const spec: NetworkSpec = { version: '0.7', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
-  if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0);
+  if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0, turns && ((a, b) => turns.get(turnKey(a, b)) ?? 0));
   return spec;
+}
+
+export const turnKey = (from: number, to: number) => from * 100_000 + to;
+
+export function turnVolumes(g: TwinGraph, zones: number[], od: ArrayLike<number>, res: TwinAssignment): Map<number, number> {
+  const out = new Map<number, number>(), n = zones.length, share = 1 / res.trees.length;
+  for (const tree of res.trees) {
+    for (let o = 0; o < n; o++) {
+      const pred = tree[o]!;
+      for (let d = 0; d < n; d++) {
+        const flow = od[o * n + d]! * share;
+        if (!flow || o === d) continue;
+        let u = zones[d]!, next = -1;
+        while (u !== zones[o]) {
+          const a = pred[u]!;
+          if (a < 0) break;
+          if (next >= 0) out.set(turnKey(a, next), (out.get(turnKey(a, next)) ?? 0) + flow);
+          next = a;
+          u = g.from[a]!;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export class RouteSampler {

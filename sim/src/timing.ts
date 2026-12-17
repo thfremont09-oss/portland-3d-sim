@@ -12,6 +12,8 @@ export const TIMING = {
   maxLink: 600,
 };
 
+export const LEFT = { turn: 0.5, minVolume: 120, product: [50_000, 90_000, 110_000] };
+
 const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 const endHeading = (e: EdgeSpec) => heading(e.points[e.points.length - 2]!, e.points[e.points.length - 1]!);
 const startHeading = (e: EdgeSpec) => heading(e.points[0]!, e.points[1]!);
@@ -35,22 +37,51 @@ export function webster(phaseRatios: number[]): { cycle: number; greens: number[
   return { cycle: greens.reduce((s, g) => s + g, 0) + lost, greens };
 }
 
-export function planSignals(spec: NetworkSpec, volume: (edgeId: number) => number): Plan[] {
-  const into = new Map<number, EdgeSpec[]>();
-  for (const e of spec.edges) into.set(e.to, [...(into.get(e.to) ?? []), e]);
+const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+function phasesFor(group: EdgeSpec[], outs: EdgeSpec[], volume: (id: number) => number, turn: (a: number, b: number) => number): { green: EdgeSpec[]; ratio: number }[] {
+  const ratio = (e: EdgeSpec) => volume(e.id) / (TIMING.saturationPerLane * e.lanes);
+  const together = { green: group, ratio: Math.max(...group.map(ratio)) };
+  if (group.length !== 2) return [together];
+  const [a, b] = group as [EdgeSpec, EdgeSpec];
+  if (Math.cos(endHeading(a) - endHeading(b)) > -0.5) return [together];
+  const left = (e: EdgeSpec) => outs.filter((o) => o.base !== e.base && wrapPi(startHeading(o) - endHeading(e)) > LEFT.turn).reduce((s, o) => s + turn(e.id, o.id), 0);
+  const needs = (e: EdgeSpec, against: EdgeSpec) => {
+    const l = left(e);
+    return l >= LEFT.minVolume && l * volume(against.id) >= LEFT.product[Math.min(against.lanes, 3) - 1]!;
+  };
+  const na = needs(a, b), nb = needs(b, a);
+  if (na && nb) return [{ green: [a], ratio: ratio(a) }, { green: [b], ratio: ratio(b) }];
+  const lead = na ? a : nb ? b : undefined;
+  if (!lead) return [together];
+  return [{ green: [lead], ratio: left(lead) / TIMING.saturationPerLane }, together];
+}
+
+export function planSignals(spec: NetworkSpec, volume: (edgeId: number) => number, turns?: (from: number, to: number) => number): Plan[] {
+  const into = new Map<number, EdgeSpec[]>(), from = new Map<number, EdgeSpec[]>();
+  for (const e of spec.edges) {
+    into.set(e.to, [...(into.get(e.to) ?? []), e]);
+    from.set(e.from, [...(from.get(e.from) ?? []), e]);
+  }
   const plans: Plan[] = [];
   for (const s of spec.signals) {
     const ins = into.get(s.node) ?? [];
     if (!ins.length) continue;
     const lead = ins.reduce((a, b) => ((b.priority ?? 0) * 1e4 + volume(b.id) > (a.priority ?? 0) * 1e4 + volume(a.id) ? b : a));
     const axis = endHeading(lead);
+    const outs = from.get(s.node) ?? [];
+    const turn = turns ?? ((a: number, b: number) => {
+      const exits = outs.filter((o) => o.base !== spec.edges.find((e) => e.id === a)?.base);
+      const total = exits.reduce((t, o) => t + volume(o.id), 0);
+      return total ? (volume(a) * volume(b)) / total : 0;
+    });
     const groups = [ins.filter((e) => sameAxis(endHeading(e), axis)), ins.filter((e) => !sameAxis(endHeading(e), axis))].filter((g) => g.length);
-    const ratios = groups.map((g) => Math.max(...g.map((e) => volume(e.id) / (TIMING.saturationPerLane * e.lanes))));
-    const { greens } = webster(ratios);
+    const phases = groups.flatMap((g) => phasesFor(g, outs, volume, turn));
+    const { greens } = webster(phases.map((p) => p.ratio));
     plans.push({
       node: s.node, offset: 0, yellow: TIMING.yellow, source: 'estimated',
-      flowRatio: ratios.reduce((a, b) => a + b, 0),
-      phases: groups.map((g, i) => ({ duration: greens[i]! + TIMING.lostPerPhase, green: g.map((e) => e.id) })),
+      flowRatio: phases.reduce((a, p) => a + p.ratio, 0),
+      phases: phases.map((p, i) => ({ duration: greens[i]! + TIMING.lostPerPhase, green: p.green.map((e) => e.id) })),
     });
   }
   coordinate(spec, plans);
