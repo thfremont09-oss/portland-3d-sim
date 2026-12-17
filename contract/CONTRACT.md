@@ -92,7 +92,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ## Buses
 
-`sim/src/transit.ts` runs Greater Portland METRO's buses from `public/data/transit.json` (published GTFS timetable; see its `sources`). `npm run buses [7-9]` in `sim/` runs a weekday window with and without them.
+`sim/src/transit.ts` runs Greater Portland METRO's buses from `public/data/transit.json` (published GTFS timetable; see its `sources`). `npm run buses [7-9]` in `sim/` runs a weekday window with and without them, and once more without them with every car trip 2 s later, to show how much a run varies by chance.
 
 - `busLanes(spec, bases)`: for each `net.json` edge in `bases` that the spec drives one way only, adds a `busOnly` edge the other way, with a new id after the largest. Both directions then lay their lanes out like a two-way street, so the bus lane sits beside the car lane. If the edge ends at a signal, the bus lane gets green with the most nearly parallel street entering there. Call it on `toSpec`'s output with `transit.stats.wrongWayEdges`: today `[310]`, 54 m of Western Promenade at Bramhall St that Route 8 drives against `net.json`'s one-way coding. Our assumption: Route 8 really drives it, so either the coding is wrong there or buses are allowed. We did not check which.
 - `new Transit(file, network, { people?, gates?, perRun? })` matches every pattern to engine edges (`unroutable` lists failures; none today) and every stop to its edge and position. `people` are decoded `population.json` people; `gates` the gate nodes (the first `gates` of `zones`).

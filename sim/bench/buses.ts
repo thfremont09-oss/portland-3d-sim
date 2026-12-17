@@ -48,6 +48,7 @@ function run(net: Network, trips: Trip[], transit?: Transit) {
 }
 
 const base = run(cars, day.trips);
+const shifted = run(cars, day.trips.map((t) => ({ ...t, depart: t.depart + 2 })));
 const transit = new Transit(file, withBuses, { people, gates: raw.zones.slice(0, raw.gates) });
 const both = run(withBuses, day.trips, transit);
 const runs = transit.runs('weekday');
@@ -56,8 +57,8 @@ const hhmm = (t: number) => `${Math.floor(t / 3600)}:${String(Math.floor((t % 36
 
 console.log(`${hhmm(FROM)} to ${hhmm(TO)} weekday. ${day.trips.length} commuter car trips. METRO: ${transit.lines.length} patterns, ${transit.unroutable.length} unroutable; ${runs.length} weekday bus trips.`);
 console.log(`Riders: ${transit.perRun.toFixed(1)} a bus trip on average (our estimate from METRO's published ridership), ${runs.reduce((t, r) => t + [...r.want.values()].reduce((s, l) => s + l.length, 0), 0)} a weekday; ${matched} transit commuter legs matched to a bus, ${transit.unassigned} not (no single bus from a stop within ${BUS.walk} m, or needs a transfer).`);
-console.log(`\n| Car measure | Cars only (npm run day) | Cars and buses |\n| --- | ---: | ---: |`);
-const row = (name: string, f: (r: Results) => string) => console.log(`| ${name} | ${f(base.r)} | ${f(both.r)} |`);
+console.log(`\n| Car measure | Cars only (npm run day) | Cars only, every trip 2 s later | Cars and buses |\n| --- | ---: | ---: | ---: |`);
+const row = (name: string, f: (r: Results) => string) => console.log(`| ${name} | ${f(base.r)} | ${f(shifted.r)} | ${f(both.r)} |`);
 row('Car trips finished', (r) => String(r.trips));
 row('Still on the road', (r) => String(r.onRoad));
 row('Average trip', (r) => `${r.meanMinutes.toFixed(1)} min`);
@@ -66,8 +67,8 @@ row('Trip time stopped', (r) => `${(r.shareStopped * 100).toFixed(0)}%`);
 row('Car miles', (r) => r.vehicleMiles.toFixed(0));
 row('Detours', (r) => String(r.detours));
 row('Gave up (all vehicles)', (r) => String(r.gaveUp));
-console.log(`| Overlapping pairs, sampled each minute | ${base.pairs} | ${both.pairs} |`);
-console.log(`| Simulated in | ${base.secs.toFixed(0)} s | ${both.secs.toFixed(0)} s |`);
+console.log(`| Overlapping pairs, sampled each minute | ${base.pairs} | ${shifted.pairs} | ${both.pairs} |`);
+console.log(`| Simulated in | ${base.secs.toFixed(0)} s | ${shifted.secs.toFixed(0)} s | ${both.secs.toFixed(0)} s |`);
 
 const b = transit.measures(), sim = both.sim;
 const departed = new Set(sim.events.filter((e) => e.type === 'depart').map((e) => e.id));
