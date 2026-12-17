@@ -39,15 +39,16 @@ export function card(sel) {
   const i = sel.e, e = net.edges[i], el = document.querySelector('#info section'), c = cars;
   if (!el || !c?.sim) return;
   const st = laneState(e, S.changes.get(i)), X = ends(e), dirs = [[true, way(...X), st.f], [false, way(-X[0], -X[1]), st.b]].filter(d => d[2] > 0);
+  if (!dirs.length) return;
   const room = Math.max(e.lf + e.lb, Math.min(2 * MAX_LANE, Math.floor(e.w / 3.2)));
-  const b = (k, t, on, off) => `<button data-live="${k}" aria-pressed="${!!on}"${off ? ' disabled' : ''}>${t}</button>`;
-  const lanes = dirs.map(([fw, w, n]) => b(`${fw ? 'f' : 'b'}-`, `One fewer heading ${w}`, false, n <= 1) + b(`${fw ? 'f' : 'b'}+`, `One more heading ${w}`, false, n >= MAX_LANE || st.f + st.b >= room)).join('');
-  const crash = dirs.map(([fw, w]) => b(`x${fw ? 'f' : 'b'}`, `${c.blocked(i, fw) ? 'Block another lane' : 'Crash or roadwork'} heading ${w}`, c.blocked(i, fw), !c.canBlock(i, fw))).join('');
+  const b = (k, t, on, off, label) => `<button data-live="${k}" aria-pressed="${!!on}"${label ? ` aria-label="${label}"` : ''}${off ? ' disabled' : ''}>${t}</button>`;
+  const lanes = dirs.map(([fw, w, n]) => `<span>${lanesText(n, w)}</span>` + b(`${fw ? 'f' : 'b'}-`, '−', false, n <= 1, `One fewer lane heading ${w}`) + b(`${fw ? 'f' : 'b'}+`, '+', false, n >= MAX_LANE || st.f + st.b >= room, `One more lane heading ${w}`)).join('');
+  const crash = dirs.map(([fw, w]) => { const on = c.blocked(i, fw), more = c.canBlock(i, fw); return b(`x${fw ? 'f' : 'b'}`, `${on ? more ? 'Close another lane' : 'Lane closed' : 'Close a lane'} heading ${w}`, on, !more); }).join('');
   const blocked = dirs.some(([fw]) => c.blocked(i, fw)), coneable = dirs.some(([fw]) => c.canBlock(i, fw)) || blocked, lim = c.live.limits.get(i), posted = e.sp;
   const speeds = [...new Set([posted - 10, posted - 5, posted, posted + 5, posted + 10].filter(v => v >= 10 && v <= 70))];
-  el.insertAdjacentHTML('afterend', `<section id="live"><h3>Lanes <span>${dirs.map(([, w, n]) => `${n} heading ${w}`).join(' · ') || 'Closed'}</span></h3><div class="opts">${lanes}</div>
-<h3>Right now <span>${coneable ? 'Only the moving cars react; routes stay the same' : 'Cones need a block with two lanes one way; use Closed instead'}</span></h3><div class="opts">${crash}</div>${blocked ? '<button class="link" data-live="clear">Clear the cones</button>' : ''}
-<h3>Speed limit <span>${lim ? `Posted ${posted} mph` : 'For the moving cars'}</span></h3><div class="opts" style="grid-template-columns:repeat(${speeds.length},1fr)">${speeds.map(v => b(`s${v}`, `${v}`, (lim || posted) === v)).join('')}</div></section>`);
+  el.insertAdjacentHTML('afterend', `<div id="live"><section><h3>Lanes</h3><div class="opts" style="grid-template-columns:minmax(0,1fr) 52px 52px;align-items:center">${lanes}</div></section>
+<section><h3>Crash or roadwork</h3><div class="opts" style="grid-template-columns:1fr">${crash}</div>${blocked ? '<button class="link" data-live="clear">Clear the cones</button>' : ''}<small style="margin-top:6px">${coneable ? 'Only cars already driving react. Their routes stay the same.' : 'Cones need a block with two lanes one way. Use Closed instead.'}</small></section>
+<section><h3>Speed limit <span>Posted ${posted} mph</span></h3><div class="opts" style="grid-template-columns:repeat(${speeds.length},1fr)">${speeds.map(v => b(`s${v}`, `${v}`, (lim || posted) === v, false, `${v} mph`)).join('')}</div></section></div>`);
   const live = document.getElementById('live'), xz = sel.x == null ? null : along(e, sel.x, sel.z);
   live.querySelectorAll('[data-live]').forEach(btn => btn.onclick = () => {
     const k = btn.dataset.live;
