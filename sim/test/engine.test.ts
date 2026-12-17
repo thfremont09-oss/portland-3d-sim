@@ -99,5 +99,53 @@ describe('lanes and frames', () => {
     expect(f[2]).toBeGreaterThan(0);
     expect(f[3]).toBeCloseTo(0);
     expect(f[4]).toBe(sim.net.edge(r[0]!).base);
+    expect(f[5]).toBeGreaterThan(0);
+  });
+
+  it('measures position along the base street when an edge runs against it', () => {
+    const spec = corridor(true);
+    spec.edges[0] = { ...spec.edges[0]!, reversed: true };
+    const sim = new Sim(new Network(spec));
+    sim.place(1, [1, 2], 0, 50, 0);
+    expect(sim.frame()[5]).toBeCloseTo(150);
+  });
+
+  it('narrows lanes to the drawn street width', () => {
+    const spec = corridor(true);
+    spec.edges[0] = { ...spec.edges[0]!, width: 2.4 };
+    const sim = new Sim(new Network(spec));
+    sim.place(1, [1, 2], 0, 50, 0);
+    expect(sim.frame()[2]).toBeCloseTo(0);
+    expect(sim.net.edge(1).laneWidth).toBeCloseTo(2.4);
+  });
+});
+
+describe('placing and removing cars', () => {
+  it('places a car mid-route only where there is room', () => {
+    const sim = new Sim(new Network(corridor(true)));
+    expect(sim.place(1, [1, 2], 0, 100, 10)).toBe(true);
+    expect(sim.place(2, [1, 2], 0, 97, 10)).toBe(false);
+    expect(sim.place(3, [1, 2], 0, 140, 10)).toBe(true);
+    expect(sim.place(1, [1, 2], 1, 50, 10)).toBe(false);
+    expect(sim.lanes.get(1)![0]!.map((c) => c.id)).toEqual([3, 1]);
+    expect(sim.count).toBe(2);
+  });
+
+  it('removes a car by id and finishes placed cars normally', () => {
+    const sim = new Sim(new Network(corridor(true)));
+    sim.place(1, [1, 2], 1, 10, 10);
+    sim.place(2, [1, 2], 0, 10, 10);
+    expect(sim.remove(2)?.id).toBe(2);
+    expect(sim.remove(2)).toBeUndefined();
+    sim.run(60);
+    expect(sim.finished.map((f) => f.id)).toEqual([1]);
+    expect(sim.count).toBe(0);
+  });
+
+  it('counts how long a car has been stopped', () => {
+    const sim = new Sim(new Network(corridor(false)));
+    sim.place(1, [1, 2], 0, 190, 0);
+    sim.run(30);
+    expect(sim.byId.get(1)!.stuck).toBeGreaterThan(20);
   });
 });
