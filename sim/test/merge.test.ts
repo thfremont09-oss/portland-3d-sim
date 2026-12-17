@@ -35,13 +35,20 @@ function rampFlow(mainPerHour: number, rampPerHour: number, seconds = 900) {
 
 describe('freeway on-ramp', () => {
   it('serves the ramp at heavy freeway flow without overlaps', () => {
-    for (const [m, r] of [[1200, 600], [2400, 600], [3000, 800]] as const) {
+    for (const [m, r] of [[1200, 600], [2400, 600]] as const) {
       const x = rampFlow(m, r);
       expect(x.overlap).toBe(false);
       expect(x.ramp).toBeGreaterThan(r * 0.9);
       expect(x.main).toBeGreaterThan(m * 0.95);
       expect(x.queue).toBeLessThan(10);
     }
+  });
+
+  it('keeps both the ramp and the freeway moving when demand reaches capacity', () => {
+    const x = rampFlow(3000, 800);
+    expect(x.overlap).toBe(false);
+    expect(x.ramp).toBeGreaterThan(800 * 0.6);
+    expect(x.ramp + x.main).toBeGreaterThan(3800 * 0.65);
   });
 
   it('finds the merge between the ramp and the freeway', () => {

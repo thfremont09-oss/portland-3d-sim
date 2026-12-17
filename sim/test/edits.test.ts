@@ -43,7 +43,7 @@ describe('editing a running network', () => {
   it('closing a street keeps every other car where it was and reroutes the ones that used it', () => {
     const { sim, spec } = busy();
     const closed = sim.net.edge([...sim.lanes.entries()].find(([, l]) => l.some((x) => x.length))![0]).base;
-    const before = new Map([...sim.byId.values()].map((c) => [c.id, { s: c.s, base: c.route[c.idx]!.base, lane: c.lane }]));
+    const before = new Map([...sim.byId.values()].map((c) => [c.id, { s: c.s, base: c.route[c.idx]!.base, lane: c.lane, box: !!c.route[c.idx]!.connector }]));
     const next = new Sim(new Network(without(spec, closed)));
     const r = next.carryOver(sim);
     expect(r.kept + r.rerouted + r.dropped).toBe(before.size);
@@ -52,9 +52,12 @@ describe('editing a running network', () => {
     for (const c of next.byId.values()) {
       expect(c.route.map((e) => e.base)).not.toContain(closed);
       const was = before.get(c.id)!;
-      expect(c.route[0]!.base).toBe(was.base);
-      expect(c.s).toBeCloseTo(was.s);
-      for (let i = 1; i < c.route.length; i++) expect(c.route[i - 1]!.to).toBe(c.route[i]!.from);
+      if (!was.box) {
+        expect(c.route[0]!.base).toBe(was.base);
+        expect(c.s).toBeCloseTo(was.s);
+      }
+      const streets = c.route.filter((e) => !e.connector);
+      for (let i = 1; i < streets.length; i++) expect(streets[i - 1]!.to).toBe(streets[i]!.from);
     }
     next.run(300);
     for (const lanes of next.lanes.values()) for (const l of lanes) for (let i = 1; i < l.length; i++) expect(l[i - 1]!.s - l[i]!.s).toBeGreaterThanOrEqual(4.5 - 1e-6);
