@@ -29,6 +29,7 @@ export function laneState(e, c) {                 // lanes forward / backward af
   if (c === 'closed') return { f: 0, b: 0 };
   if (c === 'fwd') return { f: tot, b: 0 };
   if (c === 'rev') return { f: 0, b: tot };
+  if (c[0] === 'L') { const [f, b] = c.slice(1).split(',').map(Number); return { f, b }; }
   return { f: Math.max(1, Math.ceil(tot / 2)), b: Math.max(1, Math.floor(tot / 2)) };  // two-way
 }
 export function dijkstra(g, t, src, dist, pred) {

@@ -51,6 +51,12 @@ export const LANES = {
 
 export const FRAME_STRIDE = 6;
 
+export const MARK_STRIDE = 5;
+
+export interface Block { id: number; edge: number; lane: number; s0: number; s1: number }
+
+export const WORK = { spacing: 4, taper: 12, stop: 0.5 };
+
 export const SLOW = 0.5;
 
 export const JAM = { detour: 60, giveUp: 900, every: 25 };
@@ -84,6 +90,10 @@ export class Sim {
   readonly finished: Finished[] = [];
   readonly lanes = new Map<number, Car[][]>();
   readonly byId = new Map<number, Car>();
+  readonly work = new Map<number, Block>();
+  private blocksOn = new Map<number, Block[]>();
+  private speed0 = new Map<number, number>();
+  private blockSeq = 1;
   readonly stats = new Map<number, EdgeStats>();
   detours = 0;
   missed = 0;
@@ -188,6 +198,65 @@ export class Sim {
     return c;
   }
 
+  block(edgeId: number, lane: number, s0: number, s1: number): number {
+    const e = this.net.edge(edgeId), id = this.blockSeq++;
+    const b = { id, edge: edgeId, lane, s0: Math.max(0, Math.min(s0, s1)), s1: Math.min(e.length, Math.max(s0, s1)) };
+    this.work.set(id, b);
+    this.blocksOn.set(edgeId, [...(this.blocksOn.get(edgeId) ?? []), b]);
+    return id;
+  }
+
+  unblock(id: number) {
+    const b = this.work.get(id);
+    if (!b) return;
+    this.work.delete(id);
+    const rest = this.blocksOn.get(b.edge)!.filter((x) => x !== b);
+    if (rest.length) this.blocksOn.set(b.edge, rest);
+    else this.blocksOn.delete(b.edge);
+  }
+
+  setSpeed(edgeId: number, speed?: number) {
+    const e = this.net.edge(edgeId);
+    if (!this.speed0.has(edgeId)) this.speed0.set(edgeId, e.speed);
+    e.speed = speed ?? this.speed0.get(edgeId)!;
+  }
+
+  marks(): Float32Array {
+    const out: number[] = [];
+    for (const b of this.work.values()) {
+      const e = this.net.edge(b.edge), off = laneOffset(e, b.lane), half = e.laneWidth / 2;
+      const inner = b.lane === e.totalLanes - 1 && b.lane > 0 ? half : -half;
+      const put = (s: number, o: number) => {
+        const [x, z, h] = lanePoint(e, s, o);
+        out.push(x, z, h, e.base, e.reversed ? e.fullLength - e.trimStart - s : e.trimStart + s);
+      };
+      const taper = Math.min(WORK.taper, b.s0), n = Math.max(1, Math.round(taper / WORK.spacing));
+      for (let i = 0; i < n; i++) put(b.s0 - taper * (1 - i / n), off - inner + 2 * inner * (i / n));
+      for (let s = b.s0; s <= b.s1 + 0.01; s += WORK.spacing) put(s, off + inner);
+    }
+    return Float32Array.from(out);
+  }
+
+  private blockAhead(edge: Edge, lane: number, s: number): Block | undefined {
+    let best: Block | undefined;
+    for (const b of this.blocksOn.get(edge.id) ?? []) if (b.lane === lane && b.s0 > s - 1 && (!best || b.s0 < best.s0)) best = b;
+    return best;
+  }
+
+  private blockedLanes(edge: Edge, s: number, look: number): number {
+    let m = 0;
+    for (const b of this.blocksOn.get(edge.id) ?? []) if (b.s1 + CAR.length >= s && b.s0 <= s + look) m |= 1 << b.lane;
+    return m;
+  }
+
+  private obstacle(c: Car, edge: Edge, v0: number) {
+    const b = this.blockAhead(edge, c.lane, c.s);
+    if (!b) return;
+    const gap = b.s0 - c.s;
+    c.a = Math.min(c.a, idm(c.v, v0, Math.max(0.1, gap), c.v));
+    c.room = Math.min(c.room, Math.max(0, gap - WORK.stop));
+  }
+
   carryOver(from: Sim): { kept: number; rerouted: number; dropped: number } {
     const key = (e: Edge) => `${e.base}:${e.from}:${e.to}`;
     const now = new Map<string, Edge>();
@@ -206,7 +275,7 @@ export class Sim {
       const intact = rest.every((e, i) => e && e.from === (i ? rest[i - 1]! : here).to);
       if (!intact) {
         const dest = c.route[c.route.length - 1]!.to;
-        const tail = router.path(here.to, dest);
+        const tail = router.closest(here.to, dest);
         route = tail ? [here.id, ...tail] : null;
       }
       if (!route) { dropped++; continue; }
@@ -407,6 +476,13 @@ export class Sim {
           if (edge.bayLane >= 0 && c.s >= edge.bayStart && mask & (1 << edge.bayLane)) mask = 1 << edge.bayLane;
           let dist = edge.length - c.s;
           let zone = Math.min(edge.length, Math.max(LANES.zone, edge.speed * LANES.zoneSeconds));
+          const look = Math.max(LANES.zone, edge.speed * LANES.zoneSeconds);
+          const blocked = this.blocksOn.has(edge.id) ? this.blockedLanes(edge, c.s, look) : 0;
+          if (blocked) {
+            const free = ((1 << edge.totalLanes) - 1) & ~blocked, b = blocked & (1 << c.lane) ? this.blockAhead(edge, c.lane, c.s) : undefined;
+            if (b && free) { mask = mask & free || free; dist = b.s0 - c.s; zone = look; }
+            else if (mask & free) mask &= free;
+          }
           if (!lanesAway(c.lane, mask)) {
             const later = this.laterLanes(c, edge, dist);
             if (later && later.mask & mask) { mask &= later.mask; dist = later.dist; zone = Math.max(LANES.zone, edge.speed * LANES.zoneSeconds); }
@@ -419,7 +495,7 @@ export class Sim {
           let best = -1, bestGain = LANES.threshold;
           for (const d of [1, -1]) {
             const tl = c.lane + d;
-            if (tl < 0 || tl >= edge.totalLanes) continue;
+            if (tl < 0 || tl >= edge.totalLanes || blocked & (1 << tl)) continue;
             if (tl === edge.bayLane && (c.s < edge.bayStart || !(mask & (1 << tl)))) continue;
             const away = lanesAway(tl, mask);
             if (dist < zone && away > here) continue;
@@ -484,6 +560,7 @@ export class Sim {
             c.hold = false;
             c.room = Infinity;
             c.a = Math.min(idm(c.v, v0, lead.s - CAR.length - c.s, c.v - lead.v), coop);
+            if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
             return;
           }
           const { gap, dv, hold } = this.gapAhead(c, edge, c.lane);
@@ -495,6 +572,7 @@ export class Sim {
             const vt = this.net.connector(edge, c.lane, c.route[c.idx + 1]!).speed * c.speedFactor;
             if (c.v > vt) c.a = Math.min(c.a, Math.max(-CAR.maxDecel, (vt * vt - c.v * c.v) / (2 * Math.max(dist, 1))));
           }
+          if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
         });
       }
     }
@@ -560,8 +638,11 @@ export class Sim {
           const v = Math.max(0, c.v + c.a * dt);
           let s = c.s + ((c.v + v) / 2) * dt;
           c.v = v;
-          const limit = lead ? lead.s - CAR.length - CAR.jam : c.s + c.room;
-          if (s > limit) { s = Math.max(c.s, limit); c.v = lead ? Math.min(c.v, lead.v) : Math.min(c.v, (s - c.s) / dt); }
+          const byLead = lead ? lead.s - CAR.length - CAR.jam : Infinity, byRoom = c.s + c.room;
+          if (s > Math.min(byLead, byRoom)) {
+            s = Math.max(c.s, Math.min(byLead, byRoom));
+            c.v = byLead <= byRoom ? Math.min(c.v, lead!.v) : Math.min(c.v, (s - c.s) / dt);
+          }
           st.meters += s - c.s;
           c.dist += s - c.s;
           c.s = s;

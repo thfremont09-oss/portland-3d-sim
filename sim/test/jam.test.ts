@@ -11,7 +11,7 @@ function ring(exit = true): NetworkSpec {
     nodes.push({ id: 5, x: 200, z: 0 });
     edges.push({ id: 5, base: 5, from: 2, to: 5, points: [[100, 0], [200, 0]], lanes: 1, speed: 10, oneway: true });
   }
-  return { version: '0.7', nodes, edges, signals: [] };
+  return { version: '0.8', nodes, edges, signals: [] };
 }
 
 function gridlocked(exit = true) {

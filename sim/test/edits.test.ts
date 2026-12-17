@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Sim, type Trip } from '../src/engine';
+import { MARK_STRIDE, Sim, type Trip } from '../src/engine';
 import { Network, type NetworkSpec } from '../src/network';
 import { Router } from '../src/router';
 import { grid } from './fixtures';
@@ -81,5 +81,51 @@ describe('editing a running network', () => {
     const next = new Sim(new Network({ ...spec, edges: spec.edges.map((e) => ({ ...e, speed: e.speed * 0.6 })) }));
     const r = next.carryOver(sim);
     expect(r.kept).toBe(sim.count);
+  });
+});
+
+function road(lanes: number): NetworkSpec {
+  return {
+    version: '0.8',
+    nodes: [{ id: 1, x: 0, z: 0 }, { id: 2, x: 800, z: 0 }],
+    edges: [{ id: 1, base: 1, from: 1, to: 2, points: [[0, 0], [800, 0]], lanes, speed: 15, oneway: true }],
+    signals: [],
+  };
+}
+
+describe('live street events', () => {
+  it('cars leave a blocked lane before the cones, never drive through them, and keep flowing', () => {
+    const sim = new Sim(new Network(road(2)));
+    sim.addTrips(Array.from({ length: 200 }, (_, k) => ({ id: k + 1, depart: k * 3, route: [1] })));
+    sim.run(60);
+    const id = sim.block(1, 0, 300, 340);
+    for (let t = 0; t < 700 / sim.dt; t++) {
+      sim.step();
+      for (const c of sim.lanes.get(1)![0]!) expect(c.s > 300 + 0.6 && c.s - 4.5 < 340 && c.change === 0).toBe(false);
+    }
+    expect(sim.finished.length).toBeGreaterThanOrEqual(195);
+    sim.unblock(id);
+    expect(sim.work.size).toBe(0);
+    expect(sim.marks()).toHaveLength(0);
+  });
+
+  it('draws a taper and a line of cones for each block', () => {
+    const sim = new Sim(new Network(road(2)));
+    sim.block(1, 0, 300, 340);
+    const m = sim.marks();
+    expect(m.length % MARK_STRIDE).toBe(0);
+    expect(m.length / MARK_STRIDE).toBeGreaterThanOrEqual(11 + 3);
+    expect([...m].every(Number.isFinite)).toBe(true);
+  });
+
+  it('a live speed limit slows the cars on the street, and putting it back restores it', () => {
+    const sim = new Sim(new Network(road(1)));
+    sim.addTrips(Array.from({ length: 60 }, (_, k) => ({ id: k + 1, depart: k * 4, route: [1] })));
+    sim.run(30);
+    sim.setSpeed(1, 6);
+    sim.run(60);
+    for (const c of sim.byId.values()) expect(c.v).toBeLessThanOrEqual(6 + 0.05);
+    sim.setSpeed(1);
+    expect(sim.net.edge(1).speed).toBe(15);
   });
 });

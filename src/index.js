@@ -3,10 +3,12 @@ import { S, hooks, sec, $ } from './main.js';
 import * as parking from './parking.js';
 import * as planning from './planning.js';
 import * as games from './games.js';
+import * as live from './live.js';
 
 hooks.card = sel => {
   if (sel?.kind === 'lot' && sel.p >= 0) { planning.rulesCard(sel); planning.issueCard(sel); }
   if (sel?.kind === 'street') $('#info section:last-child').insertAdjacentHTML('beforebegin', `<section>${sec('Street parking', 'Signs from the city, the rest estimated')}<dl id="parkhere">${parking.streetParking(sel.e)}</dl></section>`);
+  if (sel?.kind === 'street') live.card(sel);
   if (planning.boxOn) planning.ghosts();
 };
 hooks.legend = mode => mode === 'heights' ? planning.heightLegend() : parking.parkingLegend();

@@ -1,4 +1,4 @@
-import type { EdgeSpec, Network, NetworkSpec, Point } from './network';
+import type { Edge, EdgeSpec, Network, NetworkSpec, Point } from './network';
 import { planSignals } from './timing';
 
 export interface TwinGraph {
@@ -60,10 +60,19 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  const spec: NetworkSpec = { version: '0.7', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  const spec: NetworkSpec = { version: '0.8', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
   if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0, turns && ((a, b) => turns.get(turnKey(a, b)) ?? 0));
   return spec;
 }
+
+export function streetEdge(net: Network, base: number, forward: boolean): Edge | undefined {
+  for (const e of net.edges.values()) if (!e.connector && e.base === base && !e.reversed === forward) return e;
+  return undefined;
+}
+
+export const edgeAlong = (e: Edge, S: number) => (e.reversed ? e.fullLength - e.trimStart - S : S - e.trimStart);
+
+export const streetAlong = (e: Edge, s: number) => (e.reversed ? e.fullLength - e.trimStart - s : e.trimStart + s);
 
 export const turnKey = (from: number, to: number) => from * 100_000 + to;
 

@@ -1,4 +1,4 @@
-# Contract v0.7 (draft)
+# Contract v0.8 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,7 +24,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.7",
+  "version": "0.8",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
                 "lanes", "speed", "oneway", "width", "reversed", "priority", "bay", "name", "defaulted": [field, ...] }],
@@ -47,7 +47,10 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 - Stop lines: cars stop short of each node, not at it. The engine cuts every edge back from its ends by a setback worked out from the widths of the streets that meet there and the angles between them: at most 25 m, at least 3 m where three or more streets meet, 2 m where one street bends. Every edge keeps at least 8 m.
 - Turning paths: between the stop line and the next street, a car follows a curved path for its movement and lane, and slows to a speed it can corner at. A car enters only when no crossing path is occupied and there is room for its whole length beyond the node.
 - Straight on: where no exit runs straight, the exit with the same street name counts as straight on. Failing that, it is the exit on a road at least as important with the gentlest bend, if that bend is under 75 degrees. Straight on gets the through lanes and through right of way.
-- Lanes: on an edge shorter than 50 m any lane may make any turn, because there is no room to change lanes. Straight-on paths keep each lane lined up with the lane it meets; right turns start from the right, left turns from the left.
+- Lanes: on an edge shorter than 50 m any lane may make any turn, because there is no room to change lanes. Straight-on paths keep each lane lined up with the lane it meets; right turns start from the right, left turns from the left. Where a road splits into two straight-on branches, the lesser branch is reached from the lanes on its side and the main road keeps every lane.
+- Choosing a lane: drivers move toward the lanes for a turn or exit up to 30 seconds of driving ahead, and must be in them within 15 seconds (at least 120 m) of the stop line. A driver who still reaches the stop line in the wrong lane takes an exit that lane allows and gets a new fastest route.
+- Freeway merges: a ramp car looks for a gap in the right lane only where one of the two roads is 45 mph (20 m/s) or faster; elsewhere the join is an ordinary node. Freeway drivers ease off for a moving ramp car beside them, not for one standing still. In slow traffic a driver opens a gap for a car signalling to move into its lane.
+- Signals: phases are planned from the traffic model's turning volumes. A direction gets its own left-turn phase when its left turns times the oncoming traffic pass 50,000, 90,000 or 110,000 an hour for 1, 2 or 3+ oncoming lanes and there are at least 120 left turns an hour (a common planning rule of thumb, assumed).
 - Merges: where two equal streams merge into one lane, a car that has waited a second takes the next turn, so the streams alternate.
 - Gridlock: a car stuck for a minute at the head of a queue because its next street is full takes another open exit and a new fastest route. After 15 minutes with no way out it leaves the road and is counted as given up. Nothing jumps.
 - Left out: edges whose name contains "Crossover" (median crossovers on I-295) are not driven. Our assumption: they are for emergency and maintenance vehicles only.
@@ -59,10 +62,13 @@ Renderer to worker:
 | type | fields |
 | --- | --- |
 | `init` | `network` |
-| `network` | `network`: the edited network. Cars carry over: a car keeps its position, lane and speed if its street still exists in the same direction; a car whose remaining route is broken gets the fastest new route to the same destination; a car on a removed street leaves |
+| `network` | `network`: the edited network. Cars carry over: a car keeps its position, lane and speed if its street still exists in the same direction; a car whose remaining route is broken gets the fastest new route to the same destination, or to the nearest point it can still reach; a car on a removed or reversed street leaves |
 | `trips` | `trips: [{ id, depart, route: [edge id, ...], speedFactor? }]` |
 | `run` | `speed` (simulated seconds per real second) |
 | `pause` | |
+| `block` | `edge, lane, s0, s1`: cones close one lane of an engine edge from `s0` to `s1` meters along it (a crash or roadwork). Drivers leave the lane before the cones and nobody drives through them |
+| `unblock` | `id` from `blocked` |
+| `speed` | `edge, speed?`: a new speed limit in m/s for an engine edge; leave `speed` out to restore the posted one |
 
 Worker to renderer, 10 times a second:
 
@@ -70,6 +76,9 @@ Worker to renderer, 10 times a second:
 | --- | --- |
 | `frame` | `t` (simulated seconds), `count`, `data`: transferred `Float32Array` |
 | `edited` | `kept`, `rerouted`, `dropped`: what happened to the cars after a `network` message |
+| `blocked` | `id` of the cones a `block` message placed |
+
+`marks` holds 5 floats per traffic cone: `x, z, heading, base, s`, with `base, s` as for cars. Each block gets a taper across its lane and a line of cones every 4 m along the edge next to the open lane. Cones are not carried over by a `network` message: the renderer places them again.
 
 `data` holds 6 floats per car: `id, x, z, heading, base, s`. `x, z` include the car's lane, and move smoothly between lanes during a lane change or a ramp merge; `heading` turns into the move. While a car crosses a node, `x, z` follow its turning path and `base, s` stay at the end of the street it came from. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
 
