@@ -1,4 +1,4 @@
-# Contract v0.8 (draft)
+# Contract v0.9 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,7 +24,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.8",
+  "version": "0.9",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
                 "lanes", "speed", "oneway", "width", "reversed", "priority", "bay", "name", "defaulted": [field, ...] }],
@@ -55,6 +55,37 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 - Gridlock: a car stuck for a minute at the head of a queue because its next street is full takes another open exit and a new fastest route. After 15 minutes with no way out it leaves the road and is counted as given up. Nothing jumps.
 - Left out: edges whose name contains "Crossover" (median crossovers on I-295) are not driven. Our assumption: they are for emergency and maintenance vehicles only.
 
+## Vehicle kinds
+
+| kind | code | length | acceleration | comfortable braking | hardest braking | source |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `car` | 0 | 4.5 m | 2.5 m/s² | 2.5 m/s² | 9 m/s² | our estimate (the engine's car before v0.9) |
+| `bus` | 1 | 12 m | 1.2 m/s² | 4.0 m/s² | 7.0 m/s² | SUMO's documented defaults for its `bus` class (`length`, `accel`, `decel`, `emergencyDecel`) |
+| `truck` | 2 | 7.1 m | 1.3 m/s² | 4.0 m/s² | 7.0 m/s² | SUMO's documented defaults for its `truck` class |
+
+- Every kind keeps the car's 1.5 m gap when stopped, 1.0 s time gap and 0.5 m closest approach (our estimate). We found no cited reason to change them.
+- A vehicle's position `s` is its front. Gaps are measured to the rear of the vehicle ahead, so drivers behind a bus keep their distance from a point 12 m behind its front. Room at spawn, in a node and in a lane change, merge or yield check counts the length of the vehicle that fills the space. Each driver accelerates and brakes by its own kind's numbers.
+- None of these numbers were measured in Portland.
+- `trips` are always cars. The engine's `place` takes an optional kind after `speedFactor`.
+
+## Clock
+
+- The engine keeps a time of day in seconds after midnight, from 0 up to 86,400, that moves forward with every step and wraps at midnight. It starts at 0. `t` stays the simulated seconds since the start, and signals still run on `t`.
+- A network edit carries the clock over.
+
+## Scheduled vehicles and stops
+
+`schedule` takes `[{ id?, kind, route: [edge id, ...], depart, stops?: [{ edge, s, dwell }] }]`.
+
+- `depart` is a time of day in seconds. The vehicle enters at the start of its first edge the next time the clock reaches `depart`, wrapping at midnight. If its first lane has no room it waits, and no later scheduled vehicle on the same first edge enters before it. Setting the clock moves vehicles that are not yet due to the next time the new clock reaches their `depart`.
+- `id` is optional. Without it the engine counts down from 16,777,215, the largest whole number a frame's 32-bit float holds exactly; cars placed by the page count up from 1. `schedule` returns the ids in order.
+- `stops` run in route order. `edge` is an engine edge on the route, `s` meters along it from its start (kept at least 0.5 m short of its end), `dwell` seconds. Before each stop the vehicle moves to its rightmost lane, brakes by its own comfortable braking to halt with its front at `s`, waits `dwell` seconds and goes on. It counts as at the stop within 0.5 m of `s` and under 0.5 m/s. A stop whose edge is no longer ahead on the route, after a detour or an edit, is skipped.
+- `onStop(vehicle, stopIndex)`: when set on the engine, its return value in seconds replaces `dwell`. `stopIndex` counts from 0 in the vehicle's `stops`. The worker cannot set it.
+- Drivers behind a stopped vehicle change lanes to pass it where the street has two or more lanes, and wait behind it on one lane. A vehicle at a stop does not ask for its turn at the node, and its waiting does not count toward detours, giving up or the page's stuck limit.
+- `events` on the engine collects `{ type, id, stop?, clock }`: `depart` when the vehicle enters, `stop` when it halts at stop number `stop`, `leave` when that stop's dwell is over, `arrive` at the end of its route. `clock` is the time of day. Whoever reads `events` empties it.
+- A network edit carries scheduled vehicles over like cars, keeping kind, stops and the time left at a stop. Vehicles not yet departed carry over too; a route that no longer exists is replaced by the fastest route from its first edge to the same destination, or to the nearest point it can still reach. One whose first edge is gone is dropped.
+- Scheduled vehicles also appear in `finished` when they arrive.
+
 ## Worker messages
 
 Renderer to worker:
@@ -69,21 +100,31 @@ Renderer to worker:
 | `block` | `edge, lane, s0, s1`: cones close one lane of an engine edge from `s0` to `s1` meters along it (a crash or roadwork). Drivers leave the lane before the cones and nobody drives through them |
 | `unblock` | `id` from `blocked` |
 | `speed` | `edge, speed?`: a new speed limit in m/s for an engine edge; leave `speed` out to restore the posted one |
+| `clock` | `seconds`: set the time of day |
+| `schedule` | `entries`: scheduled vehicles, as above |
 
 Worker to renderer, 10 times a second:
 
 | type | fields |
 | --- | --- |
-| `frame` | `t` (simulated seconds), `count`, `data`: transferred `Float32Array` |
+| `frame` | `t` (simulated seconds), `clock` (time of day), `count`, `data`: transferred `Float32Array`, `marks`: transferred `Float32Array`, `kinds`: transferred `Uint8Array`, `events`: scheduled-vehicle events since the last frame |
 | `edited` | `kept`, `rerouted`, `dropped`: what happened to the cars after a `network` message |
 | `blocked` | `id` of the cones a `block` message placed |
+| `scheduled` | `ids` of the vehicles a `schedule` message added, in order |
 
 `marks` holds 5 floats per traffic cone: `x, z, heading, base, s`, with `base, s` as for cars. Each block gets a taper across its lane and a line of cones every 4 m along the edge next to the open lane. Cones are not carried over by a `network` message: the renderer places them again.
 
-`data` holds 6 floats per car: `id, x, z, heading, base, s`. `x, z` include the car's lane, and move smoothly between lanes during a lane change or a ramp merge; `heading` turns into the move. While a car crosses a node, `x, z` follow its turning path and `base, s` stay at the end of the street it came from. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
+`kinds` holds one byte per car in `data` order: 0 car, 1 bus, 2 truck.
+
+`data` holds 6 floats per car: `id, x, z, heading, base, s`. `x, z` are the middle of the car's front and include its lane; its body runs its kind's length back along `heading`. They move smoothly between lanes during a lane change or a ramp merge; `heading` turns into the move. While a car crosses a node, `x, z` follow its turning path and `base, s` stay at the end of the street it came from. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
+
+## Decided
+
+- Frames keep sending each vehicle's front. The page draws each model half its kind's length behind `x, z`, so a 12 m bus doesn't draw into the vehicle ahead. Until the page does that, `drawnOverlaps` checks what the page draws today and `bodyOverlaps` checks where vehicles really are.
 
 ## Open decisions
 
 - Building IDs: the world side drops OBJECTID and CBL. Demand in week 3 needs one of them kept.
 - `net.json` edge IDs are positions in its list and change whenever `scripts/net.py` reruns. Either each data build gets a version that frames and edits name, or the street data gets stable IDs.
 - Whether a claude.ai-hosted page can start a Web Worker and fetch data from R2.
+- SUMO's comfortable braking for buses and trucks (4.0 m/s²) is harder than our car's (2.5 m/s²). A bus with standing riders likely brakes more gently; a measured or cited number should replace it before bus results are shown.

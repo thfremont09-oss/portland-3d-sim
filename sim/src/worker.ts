@@ -1,4 +1,4 @@
-import { Sim, type Trip } from './engine';
+import { Sim, type Scheduled, type Trip } from './engine';
 import { Network, type NetworkSpec } from './network';
 
 type In =
@@ -9,7 +9,9 @@ type In =
   | { type: 'pause' }
   | { type: 'block'; edge: number; lane: number; s0: number; s1: number }
   | { type: 'unblock'; id: number }
-  | { type: 'speed'; edge: number; speed?: number };
+  | { type: 'speed'; edge: number; speed?: number }
+  | { type: 'clock'; seconds: number }
+  | { type: 'schedule'; entries: Scheduled[] };
 
 const FRAME_MS = 100;
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -25,8 +27,8 @@ function stop() {
 
 function post() {
   if (!sim) return;
-  const data = sim.frame(), marks = sim.marks();
-  ctx.postMessage({ type: 'frame', t: sim.t, count: sim.count, data, marks }, [data.buffer, marks.buffer]);
+  const data = sim.frame(), marks = sim.marks(), kinds = sim.kinds(), events = sim.events.splice(0);
+  ctx.postMessage({ type: 'frame', t: sim.t, clock: sim.clock, count: sim.count, data, marks, kinds, events }, [data.buffer, marks.buffer, kinds.buffer]);
 }
 
 ctx.onmessage = (e: MessageEvent<In>) => {
@@ -70,6 +72,12 @@ ctx.onmessage = (e: MessageEvent<In>) => {
       break;
     case 'speed':
       sim?.setSpeed(m.edge, m.speed);
+      break;
+    case 'clock':
+      sim?.setClock(m.seconds);
+      break;
+    case 'schedule':
+      if (sim) ctx.postMessage({ type: 'scheduled', ids: sim.schedule(m.entries) });
       break;
   }
 };
