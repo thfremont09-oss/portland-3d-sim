@@ -61,11 +61,11 @@ export const EXIT = { left: 1, straight: 2, right: 4 } as const;
 
 export const JUNCTION = { mergeSpeed: 20, mergeLength: 60, shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
 
-const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+export const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 
 const TAU = 2 * Math.PI;
 const wrap = (a: number) => ((a % TAU) + TAU) % TAU;
-const wrapPi = (a: number) => wrap(a + Math.PI) - Math.PI;
+export const wrapPi = (a: number) => wrap(a + Math.PI) - Math.PI;
 
 function cumulative(p: Point[]): number[] {
   const cum = [0];

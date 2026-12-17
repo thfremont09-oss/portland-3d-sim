@@ -93,10 +93,12 @@ function overlaps(sim: Sim, shift: number): [number, number][] {
     const h = f[i * FRAME_STRIDE + 3]!, back = len[i]! / 2 * shift;
     return [f[i * FRAME_STRIDE + 1]! - Math.cos(h) * back, f[i * FRAME_STRIDE + 2]! + Math.sin(h) * back] as const;
   });
+  const ends = Array.from({ length: n }, (_, i) => { const c = sim.byId.get(f[i * FRAME_STRIDE]!)!, e = c.route[c.idx]!; return [e.from, e.to]; });
   const boxes = mid.map(([x, z], i) => corners(x, z, f[i * FRAME_STRIDE + 3]!, len[i]! / 2 - 0.05));
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     const reach = (len[i]! + len[j]!) / 2 + 1;
     if (Math.abs(mid[i]![0] - mid[j]![0]) > reach || Math.abs(mid[i]![1] - mid[j]![1]) > reach) continue;
+    if (!ends[i]!.some(x => ends[j]!.includes(x))) continue;
     if (!apart(boxes[i]!, boxes[j]!)) out.push([f[i * FRAME_STRIDE]!, f[j * FRAME_STRIDE]!]);
   }
   return out;
