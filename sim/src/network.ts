@@ -40,6 +40,8 @@ export interface Edge extends EdgeSpec {
   inAngle: number;
   outAngle: number;
   exits: number;
+  mergeInto?: Edge;
+  merging: boolean;
   signal?: Signal;
 }
 
@@ -73,6 +75,7 @@ function buildEdge(spec: EdgeSpec): Edge {
     inAngle: wrap(heading(p[p.length - 2]!, p[p.length - 1]!) + Math.PI),
     outAngle: wrap(heading(p[0]!, p[1]!)),
     exits: 0,
+    merging: false,
     laneWidth: spec.width ? Math.min(LANE_WIDTH, spec.width / (spec.oneway ? total : 2 * total)) : LANE_WIDTH,
     totalLanes: total,
     bayLane: hasBay ? spec.lanes : -1,
@@ -98,6 +101,13 @@ export class Network {
     }
     for (const edge of this.edges.values()) {
       for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base) edge.exits |= EXIT[turnBetween(edge, o)];
+    }
+    for (const r of this.edges.values()) {
+      const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base);
+      if (outs.length !== 1) continue;
+      const o = outs[0]!;
+      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && m.priority > r.priority && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
+      if (mains.length === 1) { r.mergeInto = mains[0]; mains[0]!.merging = true; }
     }
     for (const s of spec.signals) {
       const signal: Signal = { ...s, cycle: s.phases.reduce((t, ph) => t + ph.duration, 0) };

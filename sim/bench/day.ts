@@ -35,7 +35,7 @@ sim.addTrips(day.trips);
 const t0 = performance.now();
 sim.run(TO - FROM);
 const r = summarize(sim, TO - FROM);
-console.log(`Simulated in ${((performance.now() - t0) / 1000).toFixed(1)} s. Finished ${r.trips}, still on the road ${r.onRoad}, teleported out of gridlock ${r.teleports} (removed ${r.jammedOut}), average trip ${r.meanMinutes.toFixed(1)} min at ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of trip time stopped.`);
+console.log(`Simulated in ${((performance.now() - t0) / 1000).toFixed(1)} s. Finished ${r.trips}, still on the road ${r.onRoad}, teleported out of gridlock ${r.teleports} (removed ${r.jammedOut}), ramp merges ${sim.merges}, average trip ${r.meanMinutes.toFixed(1)} min at ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of trip time stopped.`);
 console.log('\n| Busiest street segment | Cars an hour |\n| --- | ---: |');
 for (const s of r.busiest.slice(0, 8)) console.log(`| ${s.name ?? 'Unnamed'} | ${Math.round(s.perHour)} |`);
 if (process.argv.includes('--why')) {

@@ -51,6 +51,8 @@ export const SLOW = 0.5;
 
 export const JAM = { teleport: 180, every: 25 };
 
+export const MERGE = { zone: 150, minGap: 1, safeDecel: 4, urgentDecel: 8, courtesy: 0.5, courtesyAhead: 150 };
+
 function idm(v: number, v0: number, gap: number, dv: number): number {
   const { accel, comfortDecel, minGap, headway, maxDecel } = CAR;
   const free = 1 - (v / v0) ** 4;
@@ -75,6 +77,7 @@ export class Sim {
   readonly byId = new Map<number, Car>();
   readonly stats = new Map<number, EdgeStats>();
   teleports = 0;
+  merges = 0;
   jammedOut = 0;
   crossings: Crossing[] | null = null;
   private steps = 0;
@@ -110,6 +113,7 @@ export class Sim {
     this.spawn();
     this.control();
     this.changeLanes();
+    this.merge();
     this.accelerate();
     this.move();
     this.transfer();
@@ -352,6 +356,7 @@ export class Sim {
               ? idm(c.v, v0, ahead.s - CAR.length - c.s, c.v - ahead.v)
               : idm(c.v, v0, front!.gap, front!.dv);
             let gain = gained - c.a;
+            if (edge.merging && dist < MERGE.zone + MERGE.courtesyAhead) gain += tl === 0 ? -MERGE.courtesy : c.lane === 0 ? MERGE.courtesy : 0;
             if (behind) {
               const forced = idm(behind.v, edge.speed * behind.speedFactor, c.s - CAR.length - behind.s, behind.v - c.v);
               if (forced < -(mandatory ? LANES.mandatorySafeDecel : LANES.safeDecel)) continue;
@@ -378,7 +383,7 @@ export class Sim {
       const edge = this.net.edge(id);
       for (const list of lanes) {
         list.forEach((c, i) => {
-          const v0 = edge.speed * c.speedFactor;
+          const v0 = (edge.mergeInto && edge.length - c.s <= MERGE.zone ? Math.max(edge.speed, edge.mergeInto.speed) : edge.speed) * c.speedFactor;
           const lead = list[i - 1];
           if (lead) {
             c.hold = false;
@@ -428,6 +433,46 @@ export class Sim {
           lead = c;
         }
         if (queue > st.maxQueue) st.maxQueue = queue;
+      }
+    }
+  }
+
+  private merge() {
+    for (const [id, lanes] of this.lanes) {
+      const ramp = this.net.edge(id), main = ramp.mergeInto;
+      if (!main) continue;
+      const target = this.lanes.get(main.id)![0]!;
+      for (const list of lanes) {
+        for (const c of [...list]) {
+          const dist = ramp.length - c.s;
+          if (dist > MERGE.zone) break;
+          if (c.route[c.idx + 1]?.from !== ramp.to) continue;
+          const s = main.length - dist;
+          if (s < CAR.length) continue;
+          const safe = MERGE.safeDecel + (MERGE.urgentDecel - MERGE.safeDecel) * (1 - dist / MERGE.zone);
+          const i = this.slot(target, s);
+          const ahead = target[i - 1], behind = target[i];
+          const v0 = main.speed * c.speedFactor;
+          if (ahead) {
+            const gap = ahead.s - CAR.length - s;
+            if (gap < MERGE.minGap || idm(c.v, v0, gap, c.v - ahead.v) < -safe) continue;
+          } else {
+            const next = c.route[c.idx + 1]!;
+            const rear = this.lanes.get(next.id)![this.laneOn(next, c.route[c.idx + 2])]!.at(-1);
+            if (rear && idm(c.v, v0, main.length - s + rear.s - CAR.length, c.v - rear.v) < -safe) continue;
+          }
+          if (behind) {
+            const gap = s - CAR.length - behind.s;
+            if (gap < MERGE.minGap || idm(behind.v, main.speed * behind.speedFactor, gap, behind.v - c.v) < -safe) continue;
+          }
+          list.splice(list.indexOf(c), 1);
+          target.splice(i, 0, c);
+          this.stats.get(id)!.out++;
+          c.route = [...c.route.slice(0, c.idx + 1), main, ...c.route.slice(c.idx + 1)];
+          c.idx++;
+          Object.assign(c, { s, lane: 0, from: 0, change: 0, stuck: 0, hold: false, yield: false, waitingFor: WAIT.none });
+          this.merges++;
+        }
       }
     }
   }
