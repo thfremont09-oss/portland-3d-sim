@@ -126,29 +126,41 @@ Renderer to worker:
 
 | type | fields |
 | --- | --- |
-| `init` | `network` |
+| `init` | `network`, `dt?` (seconds per engine step, default 0.2) |
 | `network` | `network`: the edited network. Cars carry over: a car keeps its position, lane and speed if its street still exists in the same direction; a car whose remaining route is broken gets the fastest new route to the same destination, or to the nearest point it can still reach; a car on a removed or reversed street leaves |
 | `trips` | `trips: [{ id, depart, route: [edge id, ...], speedFactor? }]` |
-| `run` | `speed` (simulated seconds per real second) |
+| `run` | `speed` (simulated seconds per real second): the worker steps and sends a frame 10 times a second |
 | `pause` | |
+| `step` | `seconds`: move the simulation forward that many simulated seconds, then send one frame |
 | `block` | `edge, lane, s0, s1`: cones close one lane of an engine edge from `s0` to `s1` meters along it (a crash or roadwork). Drivers leave the lane before the cones and nobody drives through them |
-| `unblock` | `id` from `blocked` |
+| `unblock` | `id?` from `blocked`; leave `id` out to remove every block |
 | `speed` | `edge, speed?`: a new speed limit in m/s for an engine edge; leave `speed` out to restore the posted one |
 | `clock` | `seconds`: set the time of day |
 | `schedule` | `entries`: scheduled vehicles, as above |
+| `flows` | `graph: { n, m, from, to, edge, dir, lanes }`, `zones`, `od`, `assignment: { t, trees }`: the traffic model's graph, zone nodes, trips between zones and shortest-path trees. The worker draws car routes from them. Send it after every `init` or `network` |
+| `fill` | `count`: how many vehicles the page wants on the road. The worker adds cars anywhere along sampled routes, or removes vehicles of kind `car`, to reach it at once. After every `step` or `run` tick it then removes any vehicle stuck more than 75 seconds and starts up to 12 new cars at the start of sampled routes while it is short. Without `flows` it does neither |
+| `join` | `edge, s`: a car enters the rightmost lane of an engine edge `s` meters along it, at 1.5 m/s, following the route of a car already on that edge, or just that edge. The worker answers `joined` |
+| `remove` | `id`: take a car off the road |
 
-Worker to renderer, 10 times a second:
+Worker to renderer:
 
 | type | fields |
 | --- | --- |
-| `frame` | `t` (simulated seconds), `clock` (time of day), `count`, `data`: transferred `Float32Array`, `marks`: transferred `Float32Array`, `kinds`: transferred `Uint8Array`, `events`: scheduled-vehicle events since the last frame |
+| `frame` | `t` (the simulated seconds the positions show), `clock` (time of day), `count`, `data`: transferred `Float32Array`, `marks`: transferred `Float32Array`, `kinds`: transferred `Uint8Array`, `edges`: transferred `Int32Array`, `events`: scheduled-vehicle events since the last frame. Sent after `init`, `network`, each `step` and each `run` tick |
 | `edited` | `kept`, `rerouted`, `dropped`: what happened to the cars after a `network` message |
 | `blocked` | `id` of the cones a `block` message placed |
 | `scheduled` | `ids` of the vehicles a `schedule` message added, in order |
+| `joined` | `id` of the car a `join` message placed, or 0 when there was no room |
 
 `marks` holds 5 floats per traffic cone: `x, z, heading, base, s`, with `base, s` as for cars. Each block gets a taper across its lane and a line of cones every 4 m along the edge next to the open lane. Cones are not carried over by a `network` message: the renderer places them again.
 
 `kinds` holds one byte per car in `data` order: 0 car, 1 bus, 2 truck.
+
+`edges` holds the engine edge each car is on, in `data` order. While a car crosses a node it is the turning path's edge.
+
+Between engine steps a frame moves each car on along its lane at its current speed, so frames can come more often than the engine steps.
+
+The page sends `step` once it has 0.1 simulated seconds to catch up, and waits for that frame before sending the next, so requests never pile up; one `step` asks for at most 0.5 seconds. It draws 0.2 seconds behind its own clock, between the two frames around that time. Car ids from `fill` and `join` count up from 1 in the worker. If the worker can't start or fails, the page runs the same messages on its own thread (`sim/src/host.ts`).
 
 `data` holds 6 floats per car: `id, x, z, heading, base, s`. `x, z` are the middle of the car's front and include its lane; its body runs its kind's length back along `heading`. They move smoothly between lanes during a lane change or a ramp merge; `heading` turns into the move. While a car crosses a node, `x, z` follow its turning path and `base, s` stay at the end of the street it came from. `base` is the `net.json` edge ID and `s` the distance in meters along that street from its first point, for heights on bridges and hills. Smoothing between frames is the renderer's job.
 
