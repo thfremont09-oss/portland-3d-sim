@@ -3,6 +3,7 @@ import { Network, type NetworkSpec } from './network';
 
 type In =
   | { type: 'init'; network: NetworkSpec; dt?: number }
+  | { type: 'network'; network: NetworkSpec }
   | { type: 'trips'; trips: Trip[] }
   | { type: 'run'; speed: number }
   | { type: 'pause' };
@@ -33,6 +34,15 @@ ctx.onmessage = (e: MessageEvent<In>) => {
       sim = new Sim(new Network(m.network), m.dt);
       post();
       break;
+    case 'network': {
+      if (!sim) break;
+      const next = new Sim(new Network(m.network), sim.dt);
+      const result = next.carryOver(sim);
+      sim = next;
+      ctx.postMessage({ type: 'edited', ...result });
+      post();
+      break;
+    }
     case 'trips':
       sim?.addTrips(m.trips);
       break;
