@@ -136,10 +136,9 @@ async function page(cars, frames) { for (let i = 0; i < frames; i++) { cars.step
 
 test('Cars runs through a worker: frames, smooth drawing, cones, clock, parking and edits', async () => {
   globalThis.Worker = FakeWorker;
-  globalThis.twin = { S: { hour: 7.5 } };
   try {
     const cars = new Cars(new THREE.Scene(), net, 1800);
-    cars.both = both(base); cars.setFlows(base.g, net.zones, od, base.r); cars.setLevel(1);
+    cars.both = both(base); cars.setFlows(base.g, net.zones, od, base.r); cars.setLevel(1); cars.setClock(7.5);
     assert.ok(cars.sim && !cars.sim.byId, 'expected the worker host');
     await page(cars, 90);
     assert.ok(cars.mesh.count > 1000, `only ${cars.mesh.count} cars drawn`);
@@ -175,7 +174,7 @@ test('Cars runs through a worker: frames, smooth drawing, cones, clock, parking 
     await page(cars, 30);
     assert.ok(cars.edit && cars.edit.kept / (cars.edit.kept + cars.edit.rerouted + cars.edit.dropped) > 0.6, JSON.stringify(cars.edit));
     assert.ok(cars.mesh.count > 1000, `only ${cars.mesh.count} cars after the edit`);
-  } finally { delete globalThis.Worker; delete globalThis.twin; }
+  } finally { delete globalThis.Worker; }
 });
 
 test('Cars falls back to the inline engine when the worker fails', async () => {

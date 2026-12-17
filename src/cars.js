@@ -98,10 +98,9 @@ export class Cars {
     return null;
   }
   green(a, node) { const e = this.sim?.net.edges.get(a); return !e?.signal || e.to !== node || lightFor(e.signal, a, this.sim.t) !== 'red'; }
-  setClock(hour) { this.hour = hour; this.host.send({ type: 'clock', seconds: hour * 3600 }); }
+  setClock(hour) { if (hour === this.hour) return; this.hour = hour; this.host.send({ type: 'clock', seconds: hour * 3600 }); }
   step(dt) {
-    if (!this.sim) return; const hour = globalThis.twin?.S.hour;
-    if (hour != null && hour !== this.hour) this.setClock(hour);
+    if (!this.sim) return;
     this.host.step(Math.min(dt, .1));
   }
   draw(zoom) {
