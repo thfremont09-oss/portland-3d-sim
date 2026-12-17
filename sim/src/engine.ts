@@ -157,6 +157,7 @@ export class Sim {
   addTrips(trips: Trip[]) {
     for (const trip of trips) {
       if (trip.route.length === 0) throw new Error(`trip ${trip.id} has no route`);
+      if (trip.route.some((id) => this.net.edge(id).busOnly)) throw new Error(`trip ${trip.id} uses a bus-only street`);
       for (let i = 1; i < trip.route.length; i++) {
         if (this.net.edge(trip.route[i - 1]!).to !== this.net.edge(trip.route[i]!).from) {
           throw new Error(`trip ${trip.id} route is not connected at position ${i}`);
@@ -283,7 +284,7 @@ export class Sim {
     if (this.byId.has(id)) return false;
     const route = routeIds.map((r) => this.net.edge(r));
     const edge = route[idx];
-    if (!edge || s < 0 || s > edge.length) return false;
+    if (!edge || s < 0 || s > edge.length || (kind !== 'bus' && route.some((e) => e.busOnly))) return false;
     const l = lane ?? this.laneOn(edge, route[idx + 1]);
     if (l < 0 || l >= edge.totalLanes || (l === edge.bayLane && s < edge.bayStart)) return false;
     const list = this.lanesOf(edge)[l]!;
