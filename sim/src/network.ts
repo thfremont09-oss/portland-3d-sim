@@ -17,6 +17,7 @@ export interface EdgeSpec {
   bay?: number;
   name?: string;
   defaulted?: string[];
+  busOnly?: boolean;
 }
 
 export interface PhaseSpec { duration: number; green: number[] }
@@ -177,7 +178,7 @@ export class Network {
       this.into.set(e.to, inList);
     }
     for (const edge of this.edges.values()) {
-      const outs = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base);
+      const outs = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && !o.busOnly);
       if (!outs.length || outs.some((o) => turnBetween(edge, o) === 'straight')) continue;
       const same = outs.filter((o) => o.name && o.name === edge.name);
       const pool = same.length ? same : outs.filter((o) => o.priority >= edge.priority);
@@ -185,8 +186,8 @@ export class Network {
       if (best && Math.abs(deflection(edge, best)) < JUNCTION.throughBend) edge.through = best;
     }
     for (const edge of this.edges.values()) {
-      for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base) edge.exits |= EXIT[turnBetween(edge, o)];
-      const straight = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && turnBetween(edge, o) === 'straight');
+      for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base && !o.busOnly) edge.exits |= EXIT[turnBetween(edge, o)];
+      const straight = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && !o.busOnly && turnBetween(edge, o) === 'straight');
       if (straight.length < 2 || edge.lanes < 2) continue;
       const main = straight.reduce((a, b) => (b.priority * 100 + b.lanes > a.priority * 100 + a.lanes ? b : a));
       for (const o of straight) {
@@ -197,10 +198,10 @@ export class Network {
       }
     }
     for (const r of this.edges.values()) {
-      const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base);
-      if (outs.length !== 1) continue;
+      const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base && !o.busOnly);
+      if (r.busOnly || outs.length !== 1) continue;
       const o = outs[0]!;
-      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && m.priority > r.priority && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
+      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && !m.busOnly && m.priority > r.priority && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
       const m = mains[0];
       if (mains.length === 1 && Math.max(m!.speed, r.speed) >= JUNCTION.mergeSpeed && m!.length >= JUNCTION.mergeLength) { r.mergeInto = m; m!.merging = true; }
     }

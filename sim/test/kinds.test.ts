@@ -11,9 +11,9 @@ const spaced = (sim: Sim) => {
 };
 
 describe('vehicle kinds', () => {
-  it('keeps the car values for cars and the SUMO class values for buses and trucks', () => {
+  it('keeps the car values for cars, TxDOT transit rates for buses and the SUMO class values for trucks', () => {
     expect(KINDS.car).toEqual({ length: 4.5, minGap: 1.5, headway: 1.0, accel: 2.5, comfortDecel: 2.5, maxDecel: 9, jam: 0.5 });
-    expect([KINDS.bus.length, KINDS.bus.accel, KINDS.bus.comfortDecel]).toEqual([12, 1.2, 4]);
+    expect([KINDS.bus.length, KINDS.bus.accel, KINDS.bus.comfortDecel, KINDS.bus.maxDecel]).toEqual([12, 0.9144, 0.6096, 7]);
     expect([KINDS.truck.length, KINDS.truck.accel, KINDS.truck.comfortDecel]).toEqual([7.1, 1.3, 4]);
   });
 
