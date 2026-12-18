@@ -55,6 +55,16 @@ export class Router {
     return best === from ? null : this.path(from, best);
   }
 
+  exit(from: number): number[] | null {
+    const seen = new Set([from]), queue = [from];
+    for (let i = 0; i < queue.length; i++) {
+      const u = queue[i]!, outs = (this.net.out.get(u) ?? []).filter((e) => !e.connector && this.usable(e));
+      if (!outs.length) return this.path(from, u);
+      for (const e of outs) if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+    }
+    return null;
+  }
+
   path(from: number, dest: number): number[] | null {
     if (from === dest) return [];
     const next = this.toward(dest);

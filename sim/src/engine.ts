@@ -144,6 +144,7 @@ export class Sim {
   readonly stats = new Map<number, EdgeStats>();
   detours = 0;
   missed = 0;
+  lost = 0;
   merges = 0;
   gaveUp = 0;
   crossings: Crossing[] | null = null;
@@ -1005,14 +1006,14 @@ export class Sim {
     }
   }
 
-  private reroute(c: Car, from: Edge, box?: Edge[]): boolean {
+  private reroute(c: Car, from: Edge, box?: Edge[], away = false): boolean {
     const dest = c.route[c.route.length - 1]!.to, planned = c.route[c.idx + 1]!;
     const router = this.router();
     let best: Edge[] | undefined, cost = Infinity;
     for (const o of this.net.out.get(from.to) ?? []) {
       if (o === planned || o.base === from.base || (o.busOnly && c.kind !== 'bus') || !(allowedLanes(from, o) & (1 << c.lane))) continue;
       if (box && !this.roomAfter(this.net.connector(from, c.lane, o), box, c)) continue;
-      const path = o.to === dest ? [] : router.path(o.to, dest);
+      const path = o.to === dest ? [] : away ? router.exit(o.to) : router.path(o.to, dest);
       if (!path) continue;
       const edges = path.map((id) => this.net.edge(id));
       const total = edges.reduce((t, e) => t + router.cost(e), router.cost(o));
@@ -1033,7 +1034,10 @@ export class Sim {
           if (c.stuck >= JAM.giveUp) { this.remove(c.id); this.gaveUp++; continue; }
           if (c.waitingFor !== WAIT.noRoom) continue;
           box ??= this.occupied(node);
-          if (!this.reroute(c, from, box)) continue;
+          if (!this.reroute(c, from, box)) {
+            if (!this.reroute(c, from, box, true)) continue;
+            this.lost++;
+          }
           c.stuck = 0;
           c.waitingFor = WAIT.none;
           this.detours++;

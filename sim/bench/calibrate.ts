@@ -56,7 +56,7 @@ const t0 = performance.now();
 sim.run(WARM);
 const before = new Map([...sim.stats].map(([k, s]) => [k, s.out]));
 sim.finished.length = 0;
-const detours = sim.detours, gaveUp = sim.gaveUp;
+const detours = sim.detours, gaveUp = sim.gaveUp, lost = sim.lost;
 sim.run(HOUR);
 const ran = (performance.now() - t0) / 1000;
 
@@ -92,7 +92,7 @@ const r = summarize(sim, HOUR);
 const protectedLefts = net.spec.signals.filter((x) => x.phases.some((p) => p.green.length === 1 && x.phases.length > 2) || x.phases.filter((p) => p.green.length === 1).length >= 2).length;
 const counted = rows.filter((x) => x.measured);
 console.log(`Demand ${Math.round(perHour)} trips an hour (the traffic model's busiest hour${SCALE !== 1 ? ` x ${SCALE}` : ''}). Warm-up ${WARM / 60} min, then one hour measured. Ran in ${ran.toFixed(0)} s.`);
-console.log(`In the measured hour: ${r.trips} trips finished, ${r.onRoad} on the road at the end, ${sim.missed} missed turns taken another way, ${sim.detours - detours} detours, ${sim.gaveUp - gaveUp} gave up, average ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of time stopped.`);
+console.log(`In the measured hour: ${r.trips} trips finished, ${r.onRoad} on the road at the end, ${sim.missed} missed turns taken another way, ${sim.detours - detours} detours, ${sim.gaveUp - gaveUp} gave up, ${sim.lost - lost} drove off the map after a missed turn, average ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of time stopped.`);
 console.log(`Signals: ${net.spec.signals.length}, of which ${protectedLefts} give a direction its own phase for heavy left turns.`);
 console.log(`Counts: MaineDOT 2025 AADT x ${K_PEAK} busiest-hour share (assumed), halved per direction on two-way streets. ${counted.length} engine segments on counted streets, ${rows.length - counted.length} on MaineDOT estimates.\n`);
 console.log('| Compared with counted streets | Car-by-car engine | Friend\'s traffic model |\n| --- | ---: | ---: |');
