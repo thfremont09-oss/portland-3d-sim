@@ -97,6 +97,14 @@ describe('lane use where a ramp leaves the freeway', () => {
     expect(allowedLanes(net.edge(1), net.edge(3))).toBe(1);
   });
 
+  it('drives on instead of waiting for a car stuck beside it at the end of the lane', () => {
+    const net = fork([[0, 0], [60, 8], [300, 80]]), sim = new Sim(net), end = net.edge(1).length;
+    sim.place(1, [1, 3], 0, end - 4, 0, 0);
+    sim.place(2, [1, 3], 0, end - 0.5, 0, 1);
+    for (let i = 0; i < 150; i++) sim.step();
+    expect([1, 2].map((id) => sim.byId.get(id)?.route[sim.byId.get(id)!.idx]!.id ?? 'done')).not.toContain(1);
+  });
+
   it('judges the side by where the ramp goes, not by its first few metres', () => {
     const net = fork([[0, 0], [30, -0.6], [70, 4.8], [300, 40]]);
     expect(allowedLanes(net.edge(1), net.edge(3))).toBe(1);
