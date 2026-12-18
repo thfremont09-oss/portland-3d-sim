@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign } from '../../src/sim.js';
 import { Sim } from '../src/engine';
+import { goreLanes } from '../src/gore';
 import { summarize } from '../src/metrics';
 import { Network, type Point } from '../src/network';
 import { dailyPlans, type PlacesFile, type PlannedCar } from '../src/plans';
@@ -19,6 +20,7 @@ for (const e of raw.edges) {
 const bytes = Buffer.from(raw.od, 'base64'), zn = raw.zones.length;
 const od = new Float64Array(zn * zn);
 for (let i = 0; i < zn * zn; i++) od[i] = (bytes[i * 2]! | (bytes[i * 2 + 1]! << 8)) / 20;
+goreLanes(raw, buildGraph(raw));
 const g = buildGraph(raw);
 const res = await assign(g, raw.zones, od, { iters: 14 });
 const flags = new Uint8Array(raw.edges.length);
