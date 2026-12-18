@@ -94,4 +94,16 @@ describe('freeway on-ramp', () => {
     expect(sim.merges).toBeGreaterThan(70);
     expect(sim.finished.filter((f) => f.id >= firstRamp).length).toBeGreaterThan(70);
   });
+
+  it('has a slow freeway driver ease off for a ramp car waiting at the end of the ramp', () => {
+    const spec = merge();
+    spec.edges[1]!.speed = 3;
+    const sim = new Sim(new Network(spec)), ramp = sim.net.edge(3), main = sim.net.edge(1);
+    sim.place(1, [3, 2], 0, ramp.length - 2, 0, 0);
+    sim.place(2, [1, 2], 1, 5, 3, 0);
+    sim.place(3, [1, 2], 0, main.length - 7, 3, 0);
+    sim.byId.get(1)!.stuck = 2;
+    sim.step();
+    expect(sim.byId.get(3)!.a).toBeLessThan(-1);
+  });
 });
