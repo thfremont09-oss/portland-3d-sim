@@ -2,7 +2,8 @@
 // This is an illustration of the modelled flows, not a recording of real vehicles.
 import * as THREE from 'three';
 import { linkTime } from './sim.js';
-import { Sim, FRAME_STRIDE, MARK_STRIDE } from '../sim/src/engine.ts';
+import { Sim, FRAME_STRIDE, MARK_STRIDE, KINDS } from '../sim/src/engine.ts';
+import { carGeo, truckGeo, busGeo } from './vehicles.js';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
 import { toSpec, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
@@ -10,13 +11,17 @@ import { StopSigns } from './stops.js';
 
 const PAINT = ['#e9ebea', '#c5cacc', '#8b9296', '#33393d', '#1f2427', '#8d2f2b', '#2f4f73', '#4f6a58', '#b9a37c', '#f4f2ea'];
 const DT = .2;
+const TRUCKS = .06;                               // share of page-placed vehicles that are box trucks: a rough guess
+const KIND = ['car', 'bus', 'truck'];             // the engine's kind codes
+const BUS_PAINT = new THREE.Color('#e9ebea');
 const MPH = .44704;
 const CRASH = { length: 36, min: 40, edge: 15, cones: 800 };
 
 export class Cars {
   constructor(scene, net, max) {
     this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 };
-    this.mesh = new THREE.InstancedMesh(carGeo(), this.material(), max); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0; scene.add(this.mesh);
+    const fleet = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.material(), n); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
+    this.mesh = fleet(carGeo(), max); this.trucks = fleet(truckGeo(), Math.ceil(max * TRUCKS * 2)); this.buses = fleet(busGeo(), 200);
     this.live = { blocks: [], limits: new Map() };
     const cone = new THREE.ConeGeometry(.24, .72, 10).translate(0, .36, 0);
     this.cones = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .6, emissive: '#5a1400' }), CRASH.cones); this.cones.frustumCulled = false; this.cones.castShadow = true; this.cones.count = 0; scene.add(this.cones);
@@ -26,6 +31,7 @@ export class Cars {
   rules({ lights, stopArcs }) { this.lights = lights; this.stopAt = new Map(stopArcs); }
   get clock() { return this.sim?.t ?? 0; }
   static paint() { return new THREE.Color(PAINT[Math.random() ** 1.3 * PAINT.length | 0]); }
+  static truckPaint() { return new THREE.Color(['#f4f2ea', '#f4f2ea', '#e9ebea', '#c5cacc', '#8d2f2b', '#2f4f73'][Math.random() * 6 | 0]); }
   material() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .1 }), n = this.night;
     m.onBeforeCompile = s => { s.uniforms.uN = n; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=glow;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vG; uniform float uN;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif(vG>.5) totalEmissiveRadiance += (vG>1.5 ? vec3(1.6,.06,.04) : vec3(2.4,2.0,1.35))*(.12+uN);'); };
@@ -74,17 +80,18 @@ export class Cars {
   spawn(any) {
     const r = this.routes.route(Math.random); if (!r || !r.length) return; const k = any ? this.routes.startOn(r, Math.random) : 0;
     const e = this.sim.net.edge(r[k]), id = this.nextId++;
-    if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5, undefined, .85 + Math.random() * .3)) this.info.set(id, { color: Cars.paint(), big: Math.random() < .06 });
+    const kind = Math.random() < TRUCKS ? 'truck' : 'car';
+    if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5, undefined, .85 + Math.random() * .3, kind)) this.info.set(id, { color: kind === 'truck' ? Cars.truckPaint() : Cars.paint(), kind });
   }
   drop(id) { this.sim.remove(id); this.info.delete(id); }
   join(a, s, color) {
     const e = this.sim.net.edges.get(a); if (!e) return false;
     s = Math.min(e.length, Math.max(0, s - e.trimStart));
     let r = [a]; for (const c of this.sim.byId.values()) { const i = c.route.findIndex((e, j) => j >= c.idx && e.id === a); if (i >= 0) { r = c.route.slice(i).map(e => e.id); break; } }
-    const id = this.nextId++; if (this.sim.place(id, r, 0, s, 1.5, 0)) { this.info.set(id, { color, big: false }); return true; } return false;
+    const id = this.nextId++; if (this.sim.place(id, r, 0, s, 1.5, 0)) { this.info.set(id, { color, kind: 'car' }); return true; } return false;
   }
   takeNear(a, s, range) {
-    for (const list of this.sim.lanes.get(a) || []) for (const c of list) { const it = this.info.get(c.id); if (it && !it.big && Math.abs(c.s - s) < range) { this.drop(c.id); return it.color; } }
+    for (const list of this.sim.lanes.get(a) || []) for (const c of list) { const it = this.info.get(c.id); if (it && it.kind === 'car' && Math.abs(c.s - s) < range) { this.drop(c.id); return it.color; } }
     return null;
   }
   green(a, node) { const e = this.sim?.net.edges.get(a); return !e?.signal || e.to !== node || lightFor(e.signal, a, this.sim.t) !== 'red'; }
@@ -101,13 +108,16 @@ export class Cars {
     for (const c of sim.byId.values()) if (c.stuck > 75) this.drop(c.id);
     for (let i = 0; i < 12 && sim.count < this.want; i++) this.spawn(i > 8);
   }
-  draw(zoom) {
-    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = Math.min(2.6, Math.max(1, zoom / 420)), f = sim.frame(this.due); let i = 0;
-    for (let o = 0; o < f.length && i < this.max; o += FRAME_STRIDE) {
-      const it = this.info.get(f[o]); if (!it) continue;
-      v.set(f[o + 1], this.height(net.edges[f[o + 4]], f[o + 5]) + .24, f[o + 2]); q.setFromAxisAngle(up, f[o + 3]); s.set(k * (it.big ? 1.7 : 1), k * (it.big ? 1.75 : 1), k * (it.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i++, it.color);
+  draw(zoom) {                                  // the engine sends each vehicle's front; the model is drawn half its length behind it
+    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = Math.min(2.6, Math.max(1, zoom / 420)), f = sim.frame(this.due), kinds = sim.kinds(), meshes = [this.mesh, this.buses, this.trucks], used = [0, 0, 0];
+    for (const x of meshes) x.material = this.mesh.material;
+    for (let o = 0; o < f.length; o += FRAME_STRIDE) {
+      const kc = kinds[o / FRAME_STRIDE], it = this.info.get(f[o]); if (!it && kc !== 1) continue;
+      const mesh = meshes[kc] || this.mesh, i = used[kc] ?? 0; if (i >= mesh.instanceMatrix.count) continue;
+      const h = f[o + 3], back = KINDS[KIND[kc] || 'car'].length / 2;
+      v.set(f[o + 1] - Math.cos(h) * back, this.height(net.edges[f[o + 4]], f[o + 5]) + .24, f[o + 2] + Math.sin(h) * back); q.setFromAxisAngle(up, h); s.set(k, k, k); m.compose(v, q, s); mesh.setMatrixAt(i, m); mesh.setColorAt(i, it?.color || BUS_PAINT); used[kc] = i + 1;
     }
-    this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    meshes.forEach((x, j) => { x.count = used[j]; x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; });
     const mk = sim.work.size ? sim.marks() : null; let n = 0; s.set(k, k, k);
     if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .24, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }
     if (n || this.cones.count) { this.cones.count = n; this.cones.instanceMatrix.needsUpdate = true; }
@@ -117,9 +127,4 @@ export class Cars {
     const t = Math.min(1, Math.max(0, (S - e.S[j]) / (e.S[j + 1] - e.S[j] || 1)));
     return e.y[j] + (e.y[j + 1] - e.y[j]) * t;
   }
-}
-function carGeo() {                               // body + cabin + lights, pointing +x
-  const P = [], N = [], C = [], G = [], box = (x0, x1, y0, y1, z0, z1, c, g = 0, inset = 0) => { const a = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0 + inset, y1, z0 + inset * .3], [x1 - inset, y1, z0 + inset * .3], [x1 - inset, y1, z1 - inset * .3], [x0 + inset, y1, z1 - inset * .3]], f = (i, n) => [0, 1, 2, 0, 2, 3].forEach(k => { P.push(...a[i[k]]); N.push(...n); C.push(c, c, c); G.push(g); }); f([4, 7, 6, 5], [0, 1, 0]); f([0, 4, 5, 1], [0, 0, -1]); f([2, 6, 7, 3], [0, 0, 1]); f([1, 5, 6, 2], [1, 0, 0]); f([3, 7, 4, 0], [-1, 0, 0]); };
-  box(-2.2, 2.2, .25, .95, -.9, .9, 1); box(-1.5, 1.1, .95, 1.5, -.78, .78, .13, 0, .42); box(2.15, 2.26, .5, .78, -.8, -.4, 1, 1); box(2.15, 2.26, .5, .78, .4, .8, 1, 1); box(-2.26, -2.15, .55, .8, -.8, -.4, 1, 2); box(-2.26, -2.15, .55, .8, .4, .8, 1, 2);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('glow', new THREE.Float32BufferAttribute(G, 1)); return g;
 }

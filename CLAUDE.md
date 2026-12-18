@@ -31,6 +31,8 @@ The code lives in the private GitHub repo `thfremont09-oss/portland-3d-sim`. An 
 - `src/cars.js`: moving cars. The engine in `sim/` drives them along the model's routes. This file hands it the corrected list of lights from `streets.json`.
 - `src/stops.js`: makes the engine's cars obey stop signs. The engine has no stop signs of its own, so each signed approach gets a hidden light that turns green once the car has stopped and had its turn. Nothing in `sim/` is changed for this.
 - `src/live.js`: the street card's lanes, crash or roadwork, and speed limit buttons
+- `src/vehicles.js`: models for the engine's vehicle kinds (car, box truck, bus), each the engine's length. The engine sends each vehicle's front, so `cars.js` draws the model half its length behind it.
+- `test/stops.test.mjs`: checks on GitHub that the engine runs the real lights and that drivers stop at every stop sign.
 - `src/rules.js`: zone and land-use groups, hourly traffic pattern
 - `docs/code-map.md`: Graphify map of the code from December 15, 2026. It may be out of date.
 
@@ -84,7 +86,8 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 - A few stop corners (Spring & Park, Clark & Danforth, Vaughan & West, Oxford & Preble) have a real flashing warning light hung over the road. It is not a traffic light. Red for drivers with a stop sign and yellow for the rest is a guess.
 - Pavement, sidewalks and paint cover 965 street segments. Highways, ramps, bridges and private roads are still drawn as plain ribbons.
 - Parking lots: 999 lots. In 604 of them, software found about 17,950 painted spaces in the 2022 photo. In 275 smaller lots with no visible lines, about 2,150 spaces are a guess and no lines are drawn. 120 have no spaces. Against the six lots on the peninsula with a published count, four matched closely (3 of 3, 4 of 4, 7 of 7, 13 of 15), one was over (36 for 25) and one was missed (0 of 4). Worn lines, shade and parked cars hide some rows. Garages are still plain buildings with no cars on top.
-- Moving cars stop where the engine puts the line, worked out from street widths. At wide corners that is on the crosswalk, past the painted stop line.
+- Moving cars stop where the engine puts the line, worked out from street widths, not at the painted stop line. At some wide corners a car's front reaches the crosswalk.
+- 6% of the moving vehicles the page places are box trucks. That share is a rough guess. Buses are drawn when the engine runs them; the page doesn't start METRO's timetable yet.
 - Street parking is simulated, not live. Where people can park comes from the city's 2017-2018 sign survey. Spaces on a crosswalk, at a corner or where a car can't fit are left out (7,650 left of 8,776). How full it gets is a typical pattern.
 - Game days: crowds and kickoff are sourced. The share of fans who drive (70%), people per car (2.5) and arrival timing are assumptions. Backups at lights are not modeled.
 - The West Commercial Street inset on the Height Map was not matched to lots. Setbacks and lot coverage are not in yet.
