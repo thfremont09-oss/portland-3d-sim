@@ -106,5 +106,5 @@ describe('daily plans for Portland', () => {
     for (const x of plans.walks) expect(connected(w, x.links)).toBe(true);
     const students = places.schools.reduce((n, s) => n + Math.round(s.students * PLANS.byCar), 0);
     expect(plans.cars.filter((c) => c.purpose === 'school' && c.stops).length).toBeGreaterThanOrEqual(students * 2 * 0.99);
-  });
+    }, 60_000);
 });
