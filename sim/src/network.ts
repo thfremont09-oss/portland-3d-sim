@@ -24,7 +24,11 @@ export interface PhaseSpec { duration: number; green: number[] }
 
 export interface SignalSpec { node: number; offset: number; yellow: number; phases: PhaseSpec[]; source?: 'measured' | 'estimated' | 'guess' }
 
-export interface NetworkSpec { version: string; nodes: NodeSpec[]; edges: EdgeSpec[]; signals: SignalSpec[] }
+export interface OpeningSpec { at: number; duration: number }
+
+export interface BridgeSpec { name: string; gates: number[]; landings: number[]; warn: number; openings: OpeningSpec[]; source?: 'measured' | 'guess' }
+
+export interface NetworkSpec { version: string; nodes: NodeSpec[]; edges: EdgeSpec[]; signals: SignalSpec[]; bridges?: BridgeSpec[] }
 
 export interface Signal extends SignalSpec { cycle: number }
 
@@ -49,6 +53,8 @@ export interface Edge extends EdgeSpec {
   trimStart: number;
   connector?: Connector;
   signal?: Signal;
+  gate?: BridgeSpec;
+  landing?: BridgeSpec;
 }
 
 export interface Connector { node: number; from: Edge; to: Edge; srcLane: number; dstLane: number; turn: Turn }
@@ -212,6 +218,10 @@ export class Network {
     for (const s of spec.signals) {
       const signal: Signal = { ...s, cycle: s.phases.reduce((t, ph) => t + ph.duration, 0) };
       for (const edge of this.edges.values()) if (edge.to === s.node) edge.signal = signal;
+    }
+    for (const b of spec.bridges ?? []) {
+      for (const id of b.gates) this.edge(id).gate = b;
+      for (const id of b.landings) this.edge(id).landing = b;
     }
   }
 

@@ -28,8 +28,8 @@ describe('world-side graph to engine network', () => {
     expect(spec.edges.map((e) => e.priority)).toEqual([3, 3, 1, 1]);
   });
 
-  it('writes contract version 0.10', () => {
-    expect(spec.version).toBe('0.10');
+  it('writes contract version 0.11', () => {
+    expect(spec.version).toBe('0.11');
   });
 
   it('converts node positions from tenths of a meter', () => {
@@ -68,6 +68,32 @@ describe('left-turn bays', () => {
 
   it('leaves it out where the two halves of a divided street meet at a point', () => {
     expect(split([300, -20]).edges[0]!.bay).toBeUndefined();
+  });
+});
+
+describe('the Casco Bay Bridge', () => {
+  const twin: TwinNet = {
+    nodes: [[0, 0], [3000, 0], [3000, 1000], [0, 1000]],
+    edges: [
+      { P: [[0, 0], [300, 0]], sp: 30, w: 12, n: 'Route 77 Sb' },
+      { P: [[300, 100], [0, 100]], sp: 30, w: 12, n: 'Route 77 Nb' },
+    ],
+    signals: [],
+  };
+  const graph: TwinGraph = { n: 4, m: 2, from: [0, 2], to: [1, 3], edge: [0, 1], dir: [1, 1], lanes: [2, 2] };
+
+  it('closes the southbound street where it leaves the map and holds the northbound one where it arrives', () => {
+    const [b] = toSpec(graph, twin, [0, 0]).bridges!;
+    expect(b!.name).toBe('Casco Bay Bridge');
+    expect(b!.gates).toEqual([0]);
+    expect(b!.landings).toEqual([1]);
+    expect(b!.source).toBe('guess');
+    expect(b!.openings.length).toBeGreaterThan(0);
+  });
+
+  it('is left out where the streets go on past it', () => {
+    const on: TwinGraph = { n: 4, m: 3, from: [0, 2, 1], to: [1, 3, 2], edge: [0, 1, 1], dir: [1, 1, -1], lanes: [2, 2, 2] };
+    expect(toSpec(on, twin, [0, 0]).bridges).toEqual([]);
   });
 });
 

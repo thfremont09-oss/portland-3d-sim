@@ -1,4 +1,4 @@
-import type { Edge, EdgeSpec, Network, NetworkSpec, Point } from './network';
+import type { BridgeSpec, Edge, EdgeSpec, Network, NetworkSpec, Point } from './network';
 import { planSignals } from './timing';
 
 export interface TwinGraph {
@@ -28,6 +28,7 @@ const BAY_MAX = 45;
 const BAY_SHARE = 0.4;
 const MEDIAN_SIN = 0.26;
 export const AUTHORIZED_ONLY = /\bCrossover\b/i;
+const CASCO_BAY = { name: 'Casco Bay Bridge', gate: 'Route 77 Sb', landing: 'Route 77 Nb', warn: 10, closed: 420, hours: [5, 13, 21] };
 const PRIORITY: Record<string, number> = {
   Interstate: 5, 'Other Freeway or Expressway': 5, 'Other Principal Arterial': 4,
   'Minor Arterial': 3, 'Major Collector': 2, Local: 1,
@@ -69,7 +70,10 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
       phases: [1, 0].map((k) => ({ duration: CYCLE / 2, green: into.filter((e) => phase[e.id] === k).map((e) => e.id) })),
     };
   });
-  const spec: NetworkSpec = { version: '0.10', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals };
+  const gates = edges.filter((e) => e.name === CASCO_BAY.gate && !outDeg[e.to]).map((e) => e.id);
+  const landings = edges.filter((e) => e.name === CASCO_BAY.landing && !inDeg[e.from]).map((e) => e.id);
+  const bridges: BridgeSpec[] = gates.length && landings.length ? [{ name: CASCO_BAY.name, gates, landings, warn: CASCO_BAY.warn, openings: CASCO_BAY.hours.map((h) => ({ at: h * 3600, duration: CASCO_BAY.closed })), source: 'guess' }] : [];
+  const spec: NetworkSpec = { version: '0.11', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals, bridges };
   if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0, turns && ((a, b) => turns.get(turnKey(a, b)) ?? 0));
   return spec;
 }
