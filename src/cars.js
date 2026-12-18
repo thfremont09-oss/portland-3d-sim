@@ -108,8 +108,8 @@ export class Cars {
     for (const c of sim.byId.values()) if (c.stuck > 75) this.drop(c.id);
     for (let i = 0; i < 12 && sim.count < this.want; i++) this.spawn(i > 8);
   }
-  draw(zoom) {                                  // the engine sends each vehicle's front; the model is drawn half its length behind it
-    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = Math.min(2.6, Math.max(1, zoom / 420)), f = sim.frame(this.due), kinds = sim.kinds(), meshes = [this.mesh, this.buses, this.trucks], used = [0, 0, 0];
+  draw(zoom) {                                  // the engine sends each vehicle's front; the model is drawn half its length behind it, at real size at every zoom
+    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = 1, f = sim.frame(this.due), kinds = sim.kinds(), meshes = [this.mesh, this.buses, this.trucks], used = [0, 0, 0];
     for (const x of meshes) x.material = this.mesh.material;
     for (let o = 0; o < f.length; o += FRAME_STRIDE) {
       const kc = kinds[o / FRAME_STRIDE], it = this.info.get(f[o]); if (!it && kc !== 1) continue;
