@@ -26,6 +26,7 @@ const BAY_LANE_MIN = 2.8;
 const BAY_MIN_STREET = 40;
 const BAY_MAX = 45;
 const BAY_SHARE = 0.4;
+const MEDIAN_SIN = 0.26;
 export const AUTHORIZED_ONLY = /\bCrossover\b/i;
 const PRIORITY: Record<string, number> = {
   Interstate: 5, 'Other Freeway or Expressway': 5, 'Other Principal Arterial': 4,
@@ -35,6 +36,14 @@ const PRIORITY: Record<string, number> = {
 export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, volume?: ArrayLike<number>, turns?: Map<number, number>): NetworkSpec {
   const inDeg = new Uint8Array(g.n), outDeg = new Uint8Array(g.n);
   for (let a = 0; a < g.m; a++) { inDeg[g.to[a]!]!++; outDeg[g.from[a]!]!++; }
+  const leaving: number[][] = Array.from({ length: g.n }, () => []);
+  for (let a = 0; a < g.m; a++) leaving[g.from[a]!]!.push(a);
+  const start = (a: number) => { const P = net.edges[g.edge[a]!]!.P; return g.dir[a]! > 0 ? [P[0]!, P[1]!] : [P[P.length - 1]!, P[P.length - 2]!]; };
+  const splits = (a: number, back: number) => leaving[g.to[a]!]!.some((b) => {
+    if (g.edge[b] === g.edge[a] || both?.[g.edge[b]!]) return false;
+    const [p, q] = start(b), d = Math.atan2(q![1] - p![1], q![0] - p![0]) - back;
+    return Math.cos(d) > 0 && Math.abs(Math.sin(d)) < MEDIAN_SIN;
+  });
   const edges: EdgeSpec[] = [];
   const phase: number[] = [];
   for (let a = 0; a < g.m; a++) {
@@ -46,7 +55,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
     for (let i = 1; i < points.length; i++) length += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
     const oneway = !both?.[base], lanes = g.lanes[a]!;
     const room = e.w / (oneway ? lanes + 1 : 2 * (lanes + 1));
-    const bay = room >= BAY_LANE_MIN && length >= BAY_MIN_STREET && outDeg[g.to[a]!]! >= 3 ? Math.min(BAY_MAX, length * BAY_SHARE) : 0;
+    const bay = room >= BAY_LANE_MIN && length >= BAY_MIN_STREET && outDeg[g.to[a]!]! >= 3 && !(oneway && splits(a, Math.atan2(q[1] - p[1], q[0] - p[0]))) ? Math.min(BAY_MAX, length * BAY_SHARE) : 0;
     edges.push({
       id: a, base, from: g.from[a]!, to: g.to[a]!, points, lanes: g.lanes[a]!,
       speed: e.sp * MPH, oneway, width: e.w, reversed: !forward, priority: (PRIORITY[e.cls ?? ''] ?? 1) - (/\bRamp\b/i.test(e.n ?? '') ? 1 : 0), ...(bay ? { bay } : {}), ...(e.n ? { name: e.n } : {}),

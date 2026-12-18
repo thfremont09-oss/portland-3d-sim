@@ -45,3 +45,29 @@ describe('world-side graph to engine network', () => {
     expect(() => new Network(spec)).not.toThrow();
   });
 });
+
+describe('left-turn bays', () => {
+  const split = (inFrom: [number, number]): ReturnType<typeof toSpec> => toSpec(
+    { n: 5, m: 6, from: [1, 0, 0, 3, 0, 4], to: [0, 2, 3, 0, 4, 0], edge: [0, 1, 2, 2, 3, 3], dir: [1, 1, 1, -1, 1, -1], lanes: [2, 1, 1, 1, 1, 1] },
+    {
+      nodes: [[1000, 0], [inFrom[0] * 10, inFrom[1] * 10], [3000, 200], [1000, -1000], [1000, 1000]],
+      edges: [
+        { P: [inFrom, [100, 0]], sp: 25, w: 10.4 },
+        { P: [[100, 0], [300, 20]], sp: 25, w: 8 },
+        { P: [[100, 0], [100, -100]], sp: 25, w: 10 },
+        { P: [[100, 0], [100, 100]], sp: 25, w: 10 },
+      ],
+      signals: [],
+    },
+    [0, 0, 1, 1],
+  );
+
+  it('gives a wide one-way street a bay before a junction', () => {
+    expect(split([300, -150]).edges[0]!.bay).toBeGreaterThan(0);
+  });
+
+  it('leaves it out where the two halves of a divided street meet at a point', () => {
+    expect(split([300, -20]).edges[0]!.bay).toBeUndefined();
+  });
+});
+
