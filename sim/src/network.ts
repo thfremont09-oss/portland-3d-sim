@@ -201,7 +201,7 @@ export class Network {
       const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base && !o.busOnly);
       if (r.busOnly || outs.length !== 1) continue;
       const o = outs[0]!;
-      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && !m.busOnly && m.priority > r.priority && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
+      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && !m.busOnly && (m.priority > r.priority || (m.priority === r.priority && m.lanes > r.lanes && Math.abs(Math.sin(r.headingOut - m.headingOut)) < JUNCTION.minSin)) && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
       const m = mains[0];
       if (mains.length === 1 && Math.max(m!.speed, r.speed) >= JUNCTION.mergeSpeed && m!.length >= JUNCTION.mergeLength) { r.mergeInto = m; m!.merging = true; }
     }
