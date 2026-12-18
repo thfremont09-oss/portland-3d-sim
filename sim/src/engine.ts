@@ -1,6 +1,6 @@
-import { allowedLanes, heading, laneOffset, lanePoint, Network, pointAt, wrapPi, type Edge } from './network';
+import { allowedLanes, heading, laneOffset, lanePoint, Network, pointAt, wrapPi, type BridgeSpec, type Edge } from './network';
 import { Router } from './router';
-import { lightFor, shouldStop } from './signal';
+import { lightFor, shouldStop, type Light } from './signal';
 
 export interface Trip { id: number; depart: number; route: number[]; speedFactor?: number }
 
@@ -103,6 +103,15 @@ const slope = (u: number) => (u > 0 && u < 1 ? 6 * u * (1 - u) : 0);
 
 export const BEND = { near: 6, kink: 0.15 };
 export const MERGE = { zone: 150, minGap: 1, safeDecel: 4, urgentDecel: 8, courtesy: 0.5, courtesyAhead: 150, maxSideways: 20, blend: 2, sideSpeed: 2, seek: 3, coopDecel: 2, coopAhead: 40, coopMinSpeed: 2, zipperAt: 5 };
+
+export function gateLight(bridge: BridgeSpec, clock: number): Light {
+  for (const o of bridge.openings) {
+    const r = (((clock - o.at + bridge.warn) % DAY) + DAY) % DAY;
+    if (r < bridge.warn) return 'yellow';
+    if (r < bridge.warn + o.duration) return 'red';
+  }
+  return 'green';
+}
 
 function idm(k: Vehicle, v: number, v0: number, gap: number, dv: number): number {
   const { accel, comfortDecel, minGap, headway, maxDecel } = k;
@@ -541,7 +550,7 @@ export class Sim {
       const lane = this.laneOn(first, p.route[1]);
       const list = this.lanesOf(first)[lane]!;
       const rear = list[list.length - 1];
-      if (waiting.has(first) || this.byId.has(p.id) || (rear && rear.s < lengthOf(rear) + k.minGap) || this.arriving(first, lane, k.length)) { waiting.add(first); i++; continue; }
+      if (waiting.has(first) || this.raised(first) || this.byId.has(p.id) || (rear && rear.s < lengthOf(rear) + k.minGap) || this.arriving(first, lane, k.length)) { waiting.add(first); i++; continue; }
       const c = this.car(p.id, this.t, p.route, 0, lane, 0, rear ? Math.min(rear.v, first.speed) : first.speed, 1, p.kind);
       c.stops = p.stops;
       list.push(c);
@@ -557,7 +566,7 @@ export class Sim {
       const lane = this.laneOn(first, route[1]);
       const list = this.lanes.get(first.id)![lane]!;
       const rear = list[list.length - 1];
-      if ((rear && rear.s < lengthOf(rear) + CAR.minGap) || this.arriving(first, lane, CAR.length)) { i++; continue; }
+      if (this.raised(first) || (rear && rear.s < lengthOf(rear) + CAR.minGap) || this.arriving(first, lane, CAR.length)) { i++; continue; }
       const factor = trip.speedFactor ?? 1;
       list.push(this.car(trip.id, trip.depart, route, 0, lane, 0, rear ? Math.min(rear.v, first.speed * factor) : first.speed * factor, factor));
       this.pending.splice(i, 1);
@@ -621,7 +630,12 @@ export class Sim {
   }
 
   private stopsFor(c: Car, edge: Edge): boolean {
-    return !!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), edge.length - c.s, c.v, kindOf(c).comfortDecel);
+    const dist = edge.length - c.s, decel = kindOf(c).comfortDecel;
+    return (!!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), dist, c.v, decel)) || (!!edge.gate && shouldStop(gateLight(edge.gate, this.time), dist, c.v, decel));
+  }
+
+  private raised(edge: Edge): boolean {
+    return !!edge.landing && gateLight(edge.landing, this.time) === 'red';
   }
 
   private lanesOf(e: Edge): Car[][] {
@@ -897,8 +911,8 @@ export class Sim {
   }
 
   private gapAhead(c: Car, edge: Edge, lane: number): { gap: number; dv: number; hold: boolean } {
-    if (c.idx === c.route.length - 1) return { gap: Infinity, dv: 0, hold: false };
     const dist = edge.length - c.s;
+    if (c.idx === c.route.length - 1) return edge.gate && this.stopsFor(c, edge) ? { gap: dist, dv: c.v, hold: true } : { gap: Infinity, dv: 0, hold: false };
     const next = c.route[c.idx + 1]!;
     if (edge.connector) {
       const rear = this.rearOf(next, edge.connector.dstLane);
@@ -1034,6 +1048,7 @@ export class Sim {
       for (const list of lanes) {
         while (list.length && list[0]!.s >= edge.length) {
           const c = list[0]!;
+          if (c.hold && !edge.connector) { c.s = edge.length; c.v = 0; break; }
           if (c.idx === c.route.length - 1) {
             list.shift();
             this.byId.delete(c.id);
@@ -1043,7 +1058,6 @@ export class Sim {
             if (this.timed.delete(c)) this.events.push({ type: 'arrive', id: c.id, clock: (this.time + this.dt) % DAY });
             continue;
           }
-          if (c.hold && !edge.connector) { c.s = edge.length; c.v = 0; break; }
           const next = c.route[c.idx + 1]!;
           const into = edge.connector ? next : this.net.connector(edge, c.lane, next);
           const lane = edge.connector ? edge.connector.dstLane : 0;

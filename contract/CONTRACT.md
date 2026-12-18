@@ -1,4 +1,4 @@
-# Contract v0.10 (draft)
+# Contract v0.11 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -24,12 +24,14 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ```
 {
-  "version": "0.10",
+  "version": "0.11",
   "nodes":   [{ "id", "x", "z" }],
   "edges":   [{ "id", "base", "from", "to", "points": [[x, z], ...],
                 "lanes", "speed", "oneway", "width", "reversed", "priority", "bay", "name", "defaulted": [field, ...], "busOnly" }],
   "signals": [{ "node", "offset", "yellow", "source",
-                "phases": [{ "duration", "green": [edge id, ...] }] }]
+                "phases": [{ "duration", "green": [edge id, ...] }] }],
+  "bridges": [{ "name", "gates": [edge id, ...], "landings": [edge id, ...], "warn",
+                "openings": [{ "at", "duration" }], "source" }]
 }
 ```
 
@@ -41,6 +43,8 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 - `speed` is in m/s. `defaulted` lists the fields filled from defaults by street type.
 - `busOnly` (optional): only buses may drive the edge. Car routing, detours and the turn and lane rules ignore it, a car trip that uses it is refused, and `place` refuses a car on it. See Buses for where these edges come from.
 - `source` says where a signal's timing comes from: `measured` (city timing plans), `estimated` (Webster's method from modeled busiest-hour volumes, coordinated into green waves along arterials) or `guess`.
+- `bridges` (optional): drawbridges. While a span is up, cars stop at the end of each `gates` edge as at a red light, even where the edge is the last of their trip, and no car comes onto the map on a `landings` edge; the trips due on it wait and come on once the span is down. Each opening closes the gates at `at` seconds after midnight for `duration` seconds; for `warn` seconds before, the gates count as a yellow light. `source` is `measured` or `guess`. `gateLight(bridge, clock)` in the engine gives `green`, `yellow` or `red` for any clock time, for the page to lift the span by.
+- The Casco Bay Bridge: gates where Route 77 southbound leaves the map and a landing where Route 77 northbound comes on, about 120 m short of the bridge, since the street data stops there. No opening count is published (#19), so its schedule is a rough guess: three openings a day, at 5:00, 13:00 and 21:00, each with 10 seconds of warning. Each closes the road for 7 minutes, the longest stop in a Press Herald account of test openings. The bridge tender's logs, from a public records request, would replace this.
 - Signals run fixed cycles. A phase lasts `duration` seconds; its last `yellow` seconds are yellow for the listed edges. Edges entering a signal node and listed in no phase are always red.
 
 ## How the engine drives a node
@@ -72,7 +76,7 @@ Built on the world side's `public/data/net.json` (MaineDOT), keeping its edge ID
 
 ## Clock
 
-- The engine keeps a time of day in seconds after midnight, from 0 up to 86,400, that moves forward with every step and wraps at midnight. It starts at 0. `t` stays the simulated seconds since the start, and signals still run on `t`.
+- The engine keeps a time of day in seconds after midnight, from 0 up to 86,400, that moves forward with every step and wraps at midnight. It starts at 0. `t` stays the simulated seconds since the start, and signals still run on `t`. Drawbridges run on the time of day.
 - A network edit carries the clock over.
 
 ## Scheduled vehicles and stops
