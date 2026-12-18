@@ -30,10 +30,22 @@ export function decodePopulation(file: PopulationFile, zones: ArrayLike<number>)
 
 export interface DayTrips { trips: Trip[]; unrouted: number; byMode: Record<string, number> }
 
-export interface RouteOptions { modes?: string[]; time?: (e: Edge) => number; variants?: number; spread?: number; seed?: number }
+export interface RouteOptions { modes?: string[]; time?: (e: Edge) => number; variants?: number; spread?: number; seed?: number; gates?: Iterable<number> }
+
+export function gateEnds(net: Network, gates: Iterable<number>): (node: number, start: boolean) => number {
+  const list = [...gates], at = new Map(net.spec.nodes.map((n) => [n.id, n])), memo = new Map<string, number>();
+  const usable = (n: number, start: boolean) => (start ? net.out : net.into).get(n)?.some((e) => !e.connector && !e.busOnly) ?? false;
+  return (node, start) => {
+    if (usable(node, start) || !list.includes(node)) return node;
+    const key = `${node}:${start}`, p = at.get(node)!;
+    if (!memo.has(key)) memo.set(key, list.filter((g) => usable(g, start)).reduce((best, g) => (best === node || Math.hypot(at.get(g)!.x - p.x, at.get(g)!.z - p.z) < Math.hypot(at.get(best)!.x - p.x, at.get(best)!.z - p.z) ? g : best), node));
+    return memo.get(key)!;
+  };
+}
 
 export function commuteTrips(people: Person[], net: Network, from: number, to: number, opts: RouteOptions = {}): DayTrips {
-  const { modes = ['drive'], time, variants = 8, spread = 0.35, seed = 7 } = opts;
+  const { modes = ['drive'], time, variants = 8, spread = 0.35, seed = 7, gates = [] } = opts;
+  const end = gateEnds(net, gates);
   const base = new Router(net, time);
   const routers = Array.from({ length: variants }, (_, k) => {
     const noise = new Map<number, number>();
@@ -50,7 +62,7 @@ export function commuteTrips(people: Person[], net: Network, from: number, to: n
       if (p.mode === 'home' || t < from || t >= to || a === b) continue;
       byMode[p.mode] = (byMode[p.mode] ?? 0) + 1;
       if (!modes.includes(p.mode)) continue;
-      const route = routers[i % variants]!.path(a, b);
+      const route = routers[i % variants]!.path(end(a, true), end(b, false));
       if (!route?.length) { unrouted++; continue; }
       trips.push({ id: i * 2 + leg + 1, depart: t - from, route });
     }

@@ -26,7 +26,7 @@ const net = new Network(toSpec(g, raw as TwinNet, flags.map((b) => (b === 3 ? 1 
 const file = JSON.parse(readFileSync('../public/data/population.json', 'utf8')) as PopulationFile;
 const people = decodePopulation(file, raw.zones);
 const arcTime = res.t as ArrayLike<number>;
-const day = commuteTrips(people, net, FROM, TO, process.argv[3] === 'free' ? { variants: 1, spread: 0 } : { time: (e) => arcTime[e.id]! });
+const day = commuteTrips(people, net, FROM, TO, process.argv[3] === 'free' ? { variants: 1, spread: 0, gates: raw.zones.slice(0, raw.gates) } : { time: (e) => arcTime[e.id]!, gates: raw.zones.slice(0, raw.gates) });
 const hours = (TO - FROM) / 3600;
 console.log(`${people.length} people. ${FROM / 3600}:00 to ${TO / 3600}:00: ${Object.entries(day.byMode).map(([m, n]) => `${m} ${n}`).join(', ')}. Car trips ${day.trips.length}, unroutable ${day.unrouted}.`);
 console.log(`Commuter car trips an hour: ${Math.round(day.trips.length / hours)}; the traffic model's busiest-hour table holds ${Math.round(od.reduce((a, b) => a + b, 0))} trips an hour of every purpose.`);
