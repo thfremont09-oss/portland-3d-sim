@@ -2,7 +2,9 @@
 // This is an illustration of the modelled flows, not a recording of real vehicles.
 import * as THREE from 'three';
 import { linkTime } from './sim.js';
-import { Sim, FRAME_STRIDE, MARK_STRIDE, KINDS } from '../sim/src/engine.ts';
+import { Sim, FRAME_STRIDE, MARK_STRIDE, KINDS, DAY } from '../sim/src/engine.ts';
+import { Transit, busLanes } from '../sim/src/transit.ts';
+import { Gates } from './bridge.js';
 import { carGeo, truckGeo, busGeo } from './vehicles.js';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
@@ -19,7 +21,7 @@ const CRASH = { length: 36, min: 40, edge: 15, cones: 800 };
 
 export class Cars {
   constructor(scene, net, max) {
-    this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 };
+    this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 }; this.gates = new Gates(scene);
     const fleet = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.material(), n); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
     this.mesh = fleet(carGeo(), max); this.trucks = fleet(truckGeo(), Math.max(50, Math.ceil(max * TRUCKS * 2))); this.buses = fleet(busGeo(), 200);
     this.live = { blocks: [], limits: new Map() };
@@ -39,15 +41,25 @@ export class Cars {
   }
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
-    this.g = g; this.res = res;
-    const old = this.sim; this.sim = new Sim(new Network(toSpec(g, { ...this.net, signals: this.lights ?? this.net.signals }, this.both, res.v)), DT);
+    this.g = g; this.res = res; this.flows = [g, zones, od, res];
+    let spec = toSpec(g, { ...this.net, signals: this.lights ?? this.net.signals }, this.both, res.v); if (this.timetable) spec = busLanes(spec, this.timetable.stats.wrongWayEdges ?? []);
+    const old = this.sim; this.sim = new Sim(new Network(spec), DT);
+    this.transit = this.timetable && new Transit(this.timetable, this.sim.net, { gates: this.net.zones.slice(0, this.net.gates) });
     this.plans = new Map(); for (const e of this.sim.net.edges.values()) if (e.signal) this.plans.set(e.to, e.signal);
     this.signs = new StopSigns(this.sim, this.stopAt ?? new Map());
     this.routes = new RouteSampler(g, zones, od, res, this.sim.net);
     this.applyLive();
-    if (old) { this.edit = this.sim.carryOver(old); for (const id of this.info.keys()) if (!this.sim.byId.has(id)) this.info.delete(id); } else { this.due = 0; this.info.clear(); }
+    if (old) { this.edit = this.sim.carryOver(old); for (const id of this.info.keys()) if (!this.sim.byId.has(id)) this.info.delete(id); } else { this.due = 0; this.info.clear(); if (this.hour !== undefined) this.sim.setClock(this.hour * 3600); }
+    this.serve(); this.gates.build(this);
     this.setLevel(this.level ?? 1, true);
   }
+  useTimetable(file) { this.timetable = file; if (this.flows) this.setFlows(...this.flows); }
+  setHour(h, day) {
+    this.hour = h; const sim = this.sim, changed = day !== this.day; this.day = day; if (!sim) return;
+    const off = Math.abs(((h * 3600 - sim.clock) % DAY + DAY * 1.5) % DAY - DAY / 2);
+    if (off > 900 || changed) { sim.setClock(h * 3600); this.serve(); }
+  }
+  serve() { if (this.transit) this.transit.serve(this.sim, this.day ?? 'weekday', DAY + 7200); }
   applyLive() {
     const { sim, live } = this; if (!sim) return;
     for (const id of [...sim.work.keys()]) sim.unblock(id);
@@ -105,7 +117,7 @@ export class Cars {
     const sim = this.sim; if (!sim) return; this.due += Math.min(dt, .1);
     while (this.due >= DT) { this.signs.step(DT); sim.step(); this.due -= DT; }
     for (const f of sim.finished) this.info.delete(f.id); sim.finished.length = 0;
-    for (const c of sim.byId.values()) if (c.stuck > 75) this.drop(c.id);
+    for (const c of sim.byId.values()) if (c.stuck > 75 && c.kind !== 'bus') this.drop(c.id);
     for (let i = 0; i < 12 && sim.count < this.want; i++) this.spawn(i > 8);
   }
   draw(zoom) {                                  // the engine sends each vehicle's front; the model is drawn half its length behind it, at real size at every zoom
@@ -121,6 +133,7 @@ export class Cars {
     const mk = sim.work.size ? sim.marks() : null; let n = 0; s.set(k, k, k);
     if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .24, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }
     if (n || this.cones.count) { this.cones.count = n; this.cones.instanceMatrix.needsUpdate = true; }
+    this.gates.update(this);
   }
   height(e, S) {
     let j = Math.min(e.P.length - 2, S / e.L * (e.P.length - 1) | 0); while (j > 0 && e.S[j] > S) j--; while (j < e.P.length - 2 && e.S[j + 1] < S) j++;

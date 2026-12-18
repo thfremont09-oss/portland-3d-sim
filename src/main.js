@@ -3,6 +3,7 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
 import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
 import { Cars } from './cars.js';
+import { Walkers } from './people.js';
 import { makeFields } from './fields.js';
 import { makeCorners } from './streets.js';
 import { PALETTES, zoneInfo, useGroup, HOURS } from './rules.js';
@@ -12,7 +13,7 @@ const small = matchMedia('(max-width: 760px)').matches, calm = matchMedia('(pref
 const S = { hour: 16.4, play: false, weekend: false, season: 'fall', mode: 'model', sel: null, changes: new Map(), labels: [], view: 'after', live: !calm };
 // Filled in by parking.js, planning.js and games.js. main.js calls these when they exist.
 const hooks = { k: 1 };
-let city, parcels, net, sports, streets, corners, T, G, W, B, R, cars, base, now, od, scene, cam, ren, ctl, sun, hemi, sky, ground, water, bMat, roadMat, trees, hi, dirty = true, shadowDirty = true, pIndex, bIndex, eIndex;
+let city, parcels, net, sports, streets, corners, T, G, W, B, R, cars, walkers, base, now, od, scene, cam, ren, ctl, sun, hemi, sky, ground, water, bMat, roadMat, trees, hi, dirty = true, shadowDirty = true, pIndex, bIndex, eIndex;
 const uni = { night: { value: 0 }, snow: { value: 0 }, plan: { value: 0 }, time: { value: 0 } };
 
 // ---------------------------------------------------------------- load
@@ -37,7 +38,7 @@ async function boot() {
   plantTrees(); hi = { g: new THREE.Group() }; scene.add(hi.g);
   indexAll(); const b = bytes(net.od), n = net.zones.length; od = new Float64Array(n * n); for (let i = 0; i < n * n; i++) od[i] = (b[i * 2] | b[i * 2 + 1] << 8) / 20;
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();
-  cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); base = await solve(new Map()); now = base; useFlows(base);
+  cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
   ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; document.body.classList.add('ready'); requestAnimationFrame(loop); if (!calm && !test) swoop();
 }
 const add = (m, cast, recv) => { m.castShadow = !!cast; m.receiveShadow = !!recv; m.matrixAutoUpdate = false; scene.add(m); return m; };
@@ -86,6 +87,7 @@ function setTime(h) {
   sun.color = deg < -3 ? new THREE.Color('#8fb0e0') : C('#fff8ec', '#ffa766', gold); sun.intensity = deg < -3 ? .5 : 3.7 * THREE.MathUtils.smoothstep(deg, -3, 12) + .25; hemi.intensity = .62 + 1.5 * day01; hemi.color = C('#31456b', '#dbe8f0', day01); hemi.groundColor = C('#1a2130', '#a8a290', day01);
   const hor = C(C('#141f33', '#c9d9df', day01), '#f0b98c', gold * .75), top = C(C('#070d1b', '#6ea3c4', day01), '#6b88ab', gold * .5); sky.material.uniforms.a.value = hor; sky.material.uniforms.b.value = top; sky.material.uniforms.s.value = dir; sky.material.uniforms.g.value = C('#000', '#ffc48a', Math.max(gold, day01 * .3)); scene.fog.color = hor.clone();
   water.material.color = C(C('#0c2030', '#3f8a9e', day01), '#7f989c', gold * .3); uni.night.value = 1 - THREE.MathUtils.smoothstep(deg, -5, 7); if (roadMat) { roadMat.emissive.set('#c98a4a'); roadMat.emissiveIntensity = uni.night.value * (S.mode === 'traffic' ? 0 : .13); } corners?.night(uni.night.value); ren.toneMappingExposure = 1.13 + uni.night.value * .55; shadowDirty = dirty = true;
+  cars?.setHour(S.hour, S.weekend ? 'saturday' : 'weekday');
   const lv = level(); if (cars && (Math.abs(lv - (S.lv ?? -1)) > .02)) { S.lv = lv; cars.setLevel(lv); if (S.mode === 'traffic') paintRoads(); } drawClock();
 }
 const prof = h => { const p = HOURS[S.weekend ? 'weekend' : 'weekday'], i = Math.floor(h) % 24, f = h - Math.floor(h); return p[i] * (1 - f) + p[(i + 1) % 24] * f; }, level = () => prof(S.hour) / (K_PEAK * 100);
@@ -184,12 +186,12 @@ let last = 0, shT = 0, slow = 0; function frame(dt) {
   if (fly) { fly.t = Math.min(1, fly.t + dt / fly.dur); const e = 1 - (1 - fly.t) ** 4; ctl.target.lerpVectors(fly.a, fly.b, e); cam.position.lerpVectors(fly.p, fly.q, e); shadowDirty = true; if (fly.t >= 1) fly = null; }
   ctl.update(); const d = cam.position.distanceTo(ctl.target); cam.near = Math.max(2, d * .03); cam.far = d + 14000; cam.updateProjectionMatrix(); scene.fog.near = d + 2200; scene.fog.far = d + 9500; sky.position.copy(cam.position);
   const gy = T.h(cam.position.x, cam.position.z) + 6; if (cam.position.y < gy) cam.position.y = gy;
-  if (S.play) setTime(S.hour + dt * .4); if (S.live) { uni.time.value += dt; cars.step(dt); } cars.draw(d); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200;
+  if (S.play) setTime(S.hour + dt * .4); if (S.live) { uni.time.value += dt; cars.step(dt); walkers?.step(dt, cars); } cars.draw(d); walkers?.draw(d, S.mode, S.weekend); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200;
   if (shadowDirty && (shT += dt) > .06 || test) { shT = 0; shadowDirty = false; const r = Math.min(2900, Math.max(130, d * .62)), c = ctl.target, sc = sun.shadow.camera, st = r * 2 / sun.shadow.mapSize.x; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 10; sc.far = 9000; sc.updateProjectionMatrix(); sun.target.position.set(Math.round(c.x / st) * st, 0, Math.round(c.z / st) * st); sun.position.copy(sun.target.position).addScaledVector(S.dir, 4200); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); ren.shadowMap.needsUpdate = true; } else if (d < 700 && !S.lite) ren.shadowMap.needsUpdate = true;
   ren.render(scene, cam);
 }
 function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); slow = dt > .045 ? slow + 1 : Math.max(0, slow - .5); if (slow > 50 && ren.getPixelRatio() > .9) { ren.setPixelRatio(Math.max(.85, ren.getPixelRatio() * .78)); size(); slow = 0; S.lite = true; } } if (!test) requestAnimationFrame(loop); }
-window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, frame, step: (n, dt = .1) => { for (let i = 0; i < n; i++) cars.step(dt); }, get cars() { return cars; }, get net() { return net; }, get parcels() { return parcels; }, get B() { return B; }, change, hooks, get after() { return S.after; }, get base() { return base; } };
+window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, frame, step: (n, dt = .1) => { for (let i = 0; i < n; i++) cars.step(dt); }, get cars() { return cars; }, get walkers() { return walkers; }, get net() { return net; }, get parcels() { return parcels; }, get B() { return B; }, change, hooks, get after() { return S.after; }, get base() { return base; } };
 const ready = boot().catch(e => { console.error(e); $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; });
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };
