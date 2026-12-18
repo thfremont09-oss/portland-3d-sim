@@ -47,4 +47,22 @@ describe('cars never overlap', () => {
     expect(s.place(3, [OUT.S], 0, 60, 5)).toBe(true);
     expect(drawnOverlaps(s)).toEqual([]);
   });
+
+  it('where a divided street splits off a two-way street at a shallow angle', () => {
+    const s = new Sim(new Network({
+      version: '0.10',
+      nodes: [{ id: 1, x: -400, z: 0 }, { id: 2, x: 0, z: 0 }, { id: 3, x: 400, z: -38 }, { id: 4, x: 400, z: 38 }],
+      edges: [
+        { id: 1, base: 1, from: 2, to: 1, points: [[0, 0], [-400, 0]], lanes: 1, speed: 13, oneway: false, priority: 3, width: 10 },
+        { id: 2, base: 1, from: 1, to: 2, points: [[-400, 0], [0, 0]], lanes: 1, speed: 13, oneway: false, priority: 3, width: 10 },
+        { id: 3, base: 2, from: 3, to: 2, points: [[400, -38], [0, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 8.8 },
+        { id: 4, base: 3, from: 2, to: 4, points: [[0, 0], [400, 38]], lanes: 1, speed: 13, oneway: true, priority: 3, width: 5 },
+      ],
+      signals: [],
+    }));
+    const into = s.net.edge(3), from = s.net.edge(4);
+    for (let l = 0; l < 2; l++) s.place(10 + l, [3, 1], 0, into.length - 1, 0, l);
+    for (let k = 0; k < 4; k++) s.place(20 + k, [4], 0, 1 + k * 6, 0, 0);
+    expect(drawnOverlaps(s)).toEqual([]);
+  });
 });
