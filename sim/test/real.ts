@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Network, type Point } from '../src/network';
 import type { PlacesFile } from '../src/plans';
 import type { PopulationFile } from '../src/population';
+import { goreLanes } from '../src/gore';
 import { busLanes, type TransitFile } from '../src/transit';
 import { toSpec, type TwinGraph, type TwinNet } from '../src/twin';
 
@@ -21,6 +22,7 @@ export function twinGraph(raw: Raw): TwinGraph & { both: number[] } {
 
 export function real() {
   const raw = data('net.json') as Raw;
+  goreLanes(raw, twinGraph(raw));
   for (const e of raw.edges) {
     const P: Point[] = [];
     for (let i = 0; i < e.p.length; i += 2) P.push([e.p[i]! / 10, e.p[i + 1]! / 10]);

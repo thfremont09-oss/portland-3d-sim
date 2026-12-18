@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
+import { goreLanes } from '../sim/src/gore.ts';
 import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
 import { Cars } from './cars.js';
 import { Walkers } from './people.js';
@@ -24,6 +25,7 @@ async function json(u, share) {
 const idle = () => new Promise(r => setTimeout(r));
 async function boot() {
   let scan, bridges; [city, parcels, net, scan, sports, streets, bridges] = await Promise.all(['city', 'parcels', 'net', 'roofs', 'fields', 'streets', 'bridges'].map(f => json(`data/${f}.json`)));
+  goreLanes(net, buildGraph(net));
   if (scan.buildings !== city.buildings.length) throw new Error('roofs.json does not match city.json. Run scripts/roofs.py again.');
   $('#loadn').textContent = 'Raising 4,592 buildings'; await idle();
   T = makeTerrain(city, sports.terrain); W = waterMask(city, T); setupScene();

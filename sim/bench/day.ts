@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign } from '../../src/sim.js';
+import { goreLanes } from '../src/gore';
 import { Sim } from '../src/engine';
 import { summarize } from '../src/metrics';
 import { Network, type Point } from '../src/network';
@@ -9,6 +10,7 @@ import { toSpec, type TwinNet } from '../src/twin';
 
 const [FROM, TO] = (process.argv[2] ?? '7-9').split('-').map((h) => Number(h) * 3600) as [number, number];
 const raw = JSON.parse(readFileSync('../public/data/net.json', 'utf8'));
+goreLanes(raw, buildGraph(raw));
 for (const e of raw.edges) {
   const P: Point[] = [];
   for (let i = 0; i < e.p.length; i += 2) P.push([e.p[i] / 10, e.p[i + 1] / 10]);

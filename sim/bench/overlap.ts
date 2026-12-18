@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign } from '../../src/sim.js';
+import { goreLanes } from '../src/gore';
 import { CAR, FRAME_STRIDE, Sim, type Trip } from '../src/engine';
 import { Network, type Point } from '../src/network';
 import { RouteSampler, toSpec, type TwinNet } from '../src/twin';
@@ -9,6 +10,7 @@ const N = Number(process.argv[2] ?? 1600);
 let seed = 11;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const raw = JSON.parse(readFileSync('../public/data/net.json', 'utf8'));
+goreLanes(raw, buildGraph(raw));
 for (const e of raw.edges) { const P: Point[] = []; for (let i = 0; i < e.p.length; i += 2) P.push([e.p[i] / 10, e.p[i + 1] / 10]); e.P = P; }
 const bytes = Buffer.from(raw.od, 'base64'), zn = raw.zones.length, od = new Float64Array(zn * zn);
 for (let i = 0; i < zn * zn; i++) od[i] = (bytes[i * 2]! | (bytes[i * 2 + 1]! << 8)) / 20;

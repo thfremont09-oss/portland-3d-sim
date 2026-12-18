@@ -17,12 +17,14 @@ export { THREE };
 export { Cars } from ${JSON.stringify(join(src, 'cars.js'))};
 export { buildGraph, assign } from ${JSON.stringify(join(src, 'sim.js'))};
 export { Router } from ${JSON.stringify(join(root, 'sim/src/router.ts'))};
+export { goreLanes } from ${JSON.stringify(join(root, 'sim/src/gore.ts'))};
 export { drawnOverlaps } from ${JSON.stringify(join(root, 'sim/test/fixtures.ts'))};
 `));
-export const { THREE, Cars, buildGraph, assign, Router, drawnOverlaps } = modules;
+export const { THREE, Cars, buildGraph, assign, Router, drawnOverlaps, goreLanes } = modules;
 
 export function loadNet() {
   const net = JSON.parse(readFileSync(join(root, 'public/data/net.json'), 'utf8'));
+  goreLanes(net, buildGraph(net));
   for (const e of net.edges) {
     e.P = [];
     for (let i = 0; i < e.p.length; i += 2) e.P.push([e.p[i] / 10, e.p[i + 1] / 10]);
