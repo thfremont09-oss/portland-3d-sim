@@ -1,6 +1,7 @@
 // @ts-expect-error node built-in, no type definitions in this package
 import { readFileSync } from 'node:fs';
 import { Network, type Point } from '../src/network';
+import type { PlacesFile } from '../src/plans';
 import type { PopulationFile } from '../src/population';
 import { busLanes, type TransitFile } from '../src/transit';
 import { toSpec, type TwinGraph, type TwinNet } from '../src/twin';
@@ -28,5 +29,5 @@ export function real() {
   const transit = data('transit.json') as TransitFile;
   const g = twinGraph(raw);
   const net = new Network(busLanes(toSpec(g, raw, g.both), transit.stats.wrongWayEdges ?? []));
-  return { raw, g, net, transit, population: data('population.json') as PopulationFile };
+  return { raw, g, net, transit, population: data('population.json') as PopulationFile, places: data('places.json') as PlacesFile };
 }

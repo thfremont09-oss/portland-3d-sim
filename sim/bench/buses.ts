@@ -28,7 +28,7 @@ const file = JSON.parse(readFileSync('../public/data/transit.json', 'utf8')) as 
 const people = decodePopulation(JSON.parse(readFileSync('../public/data/population.json', 'utf8')) as PopulationFile, raw.zones);
 const arcTime = res.t as ArrayLike<number>;
 const cars = new Network(spec), withBuses = new Network(busLanes(spec, file.stats.wrongWayEdges ?? []));
-const day = commuteTrips(people, cars, FROM, TO, { time: (e) => arcTime[e.id]! });
+const day = commuteTrips(people, cars, FROM, TO, { time: (e) => arcTime[e.id]!, gates: raw.zones.slice(0, raw.gates) });
 const seconds = TO - FROM;
 const isBus = (id: number) => id >= BUS.firstId && id < BUS.firstId + file.trips.length;
 

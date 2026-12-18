@@ -33,6 +33,7 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest discover -s pipeline/population/tests -t pipeline/population
       - run: python -m unittest discover -s pipeline/transit/tests -t pipeline/transit
+      - run: python -m unittest discover -s pipeline/places/tests -t pipeline/places
 
   page:
     runs-on: ubuntu-latest

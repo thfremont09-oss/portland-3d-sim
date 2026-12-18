@@ -1,4 +1,4 @@
-# Contract v0.11 (draft)
+# Contract v0.12 (draft)
 
 Status: draft from the world side's answers of 2026-12-16. Not yet agreed. Any change bumps the version, updates `examples/`, and is named in the pull request title.
 
@@ -123,6 +123,18 @@ Bus measures (`busResults` in `metrics.ts`):
 - Bunching: for buses one after another on the same route and direction at the same stop, the actual gap minus the scheduled gap. `headwayCv` is the spread of that difference over the average scheduled gap (the form of the TCQSM's headway adherence measure; not checked against the text). `bunched` is the share of gaps under half the scheduled gap (our definition).
 - Average dwell (doors and riders only, not waiting for the first departure), riders carried (including those on board when a bus enters at a gate), left behind, and the peak load with its route.
 - `summarize` leaves buses out of trips, trip time, speed, time stopped, car miles and vehicles on the road. Street counts and queues still include them.
+
+## Daily plans
+
+`sim/src/plans.ts` turns `population.json` and `places.json` into a weekday of car trips and walks. `npm run plans [7-9]` in `sim/` runs a window with and without school trips and lists the queues at each school's curb.
+
+- `places.json`: shops, places to eat and drink, schools, hospitals and cultural places inside the peninsula outline (measured: OpenStreetMap, © OpenStreetMap contributors, ODbL; the date of the data is in `osm`). Each place has only its OSM id, name, `kind` (our grouping of OSM tags) and position. `schools` gives four peninsula schools an enrollment and bell times, each with its source: Portland High 912 students, 8:00 to 14:30 (2016-17 times); King Middle 434, 7:55 to 14:25 (2015-16 times); Reiche 411 and East End Community 432, both 8:30 to 14:45 (rough guess). Current bell times were not found.
+- `gateEnds(net, gates)`: a gate on a one-way road out of town cannot start a trip, and one on a road into town cannot end one. It gives the nearest gate that can, so a commuter who came in on I-295 northbound leaves on I-295 southbound. `commuteTrips` takes the same `gates` option. Without it 26,736 of the day's commute legs had no route; with it, 1,644.
+- `dailyPlans(people, places, network, walkNet, gates, seed?)` returns `{ cars, walks, unrouted }`. Cars are `Scheduled` trips with a `purpose` (`commute`, `errand`, `school`) and the `place` they visit, departing at clock times for `sim.schedule`. Walks are paths on the walk network with a departure, length and purpose; the page and the engine do not draw or run them yet.
+- Commutes: every driver's two legs as in `commuteTrips`, and every walker who lives and works on the peninsula walks both ways at 1.3 m/s (our estimate).
+- Extra trips: a worker makes 0.38 trips a day beyond home to work and back (published: 2022 NHTS, 2.38 trips a day for workers, FHWA brief; national, not Portland). Half of those go to lunch and half to errands (rough guess). A lunch is a walk from work to a place to eat or a cafe within 800 m, picked with weight falling off over 400 m (our estimate), leaving between 11:30 and 13:30 and staying 30 to 60 minutes (rough guess). An errand is a stop on the way home at a shop or place to eat or drink near work, for drivers, and for walkers who live on the peninsula, when work ends between 9:00 and 20:00, staying 10 to 30 minutes (rough guess).
+- School trips: a third of students are driven (33%, published: 2024 School Pulse Panel, as reported by Education Week; national) and 17% walk (published, same source; walking and biking together). Their homes are drawn at random from peninsula workers' homes (our estimate). A driven student arrives 5 to 20 minutes before the first bell, the car waits 30 to 90 seconds at the middle of the street at the school's door (rough guess) and drives home. In the afternoon the car arrives 0 to 15 minutes after the last bell (rough guess) and does the same. Walkers come from homes within 1.6 km (our estimate: a mile).
+- `unrouted` counts car legs with no path; they are left out.
 
 ## Worker messages
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Network } from '../src/network';
-import { commuteTrips, decodePopulation, type PopulationFile } from '../src/population';
+import { commuteTrips, decodePopulation, gateEnds, type PopulationFile } from '../src/population';
 import { grid } from './fixtures';
 
 function file(rows: number[][]): PopulationFile {
@@ -36,5 +36,21 @@ describe('population', () => {
     const evening = commuteTrips(people, net, 16 * 3600, 18 * 3600);
     expect(evening.trips.map((t) => t.id)).toEqual([2, 4]);
     expect(net.edge(evening.trips[0]!.route[0]!).from).toBe(16);
+  });
+
+  it('sends a commuter home through the nearest gate going the right way when theirs is one-way', () => {
+    const spec = grid(4, 100).spec, far = spec.edges.length;
+    spec.nodes.push({ id: 17, x: -100, z: 0 }, { id: 18, x: -100, z: 20 }, { id: 19, x: -100, z: 300 });
+    spec.edges.push(
+      { id: far + 1, base: far + 1, from: 17, to: 1, points: [[-100, 0], [0, 0]], lanes: 1, speed: 11, oneway: true },
+      { id: far + 2, base: far + 2, from: 1, to: 18, points: [[0, 0], [-100, 20]], lanes: 1, speed: 11, oneway: true },
+      { id: far + 3, base: far + 3, from: 13, to: 19, points: [[0, 300], [-100, 300]], lanes: 1, speed: 11, oneway: true },
+    );
+    const net = new Network(spec), end = gateEnds(net, [17, 18, 19]);
+    expect([end(17, true), end(17, false), end(18, false), end(18, true), end(6, false)]).toEqual([17, 18, 18, 17, 6]);
+    const inbound = [{ home: 17, work: 16, am: 7 * 3600, pm: 17 * 3600, mode: 'drive' }];
+    expect(commuteTrips(inbound, net, 16 * 3600, 18 * 3600).unrouted).toBe(1);
+    const home = commuteTrips(inbound, net, 16 * 3600, 18 * 3600, { gates: [17, 18, 19] });
+    expect(net.edge(home.trips[0]!.route.at(-1)!).to).toBe(18);
   });
 });
