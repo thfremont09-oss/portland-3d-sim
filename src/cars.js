@@ -11,7 +11,7 @@ import { StopSigns } from './stops.js';
 
 const PAINT = ['#e9ebea', '#c5cacc', '#8b9296', '#33393d', '#1f2427', '#8d2f2b', '#2f4f73', '#4f6a58', '#b9a37c', '#f4f2ea'];
 const DT = .2;
-const TRUCKS = .06;                               // share of page-placed vehicles that are box trucks: a rough guess
+const TRUCKS = 0;                                 // share of page-placed vehicles that are box trucks. Off until the engine keeps long vehicles out of the next lane on bends and narrow streets.
 const KIND = ['car', 'bus', 'truck'];             // the engine's kind codes
 const BUS_PAINT = new THREE.Color('#e9ebea');
 const MPH = .44704;
@@ -21,7 +21,7 @@ export class Cars {
   constructor(scene, net, max) {
     this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 };
     const fleet = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.material(), n); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
-    this.mesh = fleet(carGeo(), max); this.trucks = fleet(truckGeo(), Math.ceil(max * TRUCKS * 2)); this.buses = fleet(busGeo(), 200);
+    this.mesh = fleet(carGeo(), max); this.trucks = fleet(truckGeo(), Math.max(50, Math.ceil(max * TRUCKS * 2))); this.buses = fleet(busGeo(), 200);
     this.live = { blocks: [], limits: new Map() };
     const cone = new THREE.ConeGeometry(.24, .72, 10).translate(0, .36, 0);
     this.cones = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .6, emissive: '#5a1400' }), CRASH.cones); this.cones.frustumCulled = false; this.cones.castShadow = true; this.cones.count = 0; scene.add(this.cones);
@@ -80,7 +80,7 @@ export class Cars {
   spawn(any) {
     const r = this.routes.route(Math.random); if (!r || !r.length) return; const k = any ? this.routes.startOn(r, Math.random) : 0;
     const e = this.sim.net.edge(r[k]), id = this.nextId++;
-    const kind = Math.random() < TRUCKS ? 'truck' : 'car';
+    const kind = TRUCKS && Math.random() < TRUCKS ? 'truck' : 'car';
     if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5, undefined, .85 + Math.random() * .3, kind)) this.info.set(id, { color: kind === 'truck' ? Cars.truckPaint() : Cars.paint(), kind });
   }
   drop(id) { this.sim.remove(id); this.info.delete(id); }
