@@ -121,16 +121,17 @@ function buildEdge(spec: EdgeSpec, trimA = 0, trimB = 0): Edge {
 const armKey = (base: number, far: number) => `${base}>${far}`;
 
 function setbacks(spec: NetworkSpec): Map<string, number> {
-  const arms = new Map<number, Map<string, { angle: number; width: number }>>();
+  const arms = new Map<number, Map<string, { angle: number; width: number; side: number; flow: number }>>();
   for (const e of spec.edges) {
     const width = e.width ?? e.lanes * LANE_WIDTH * (e.oneway ? 1 : 2);
-    for (const [node, far, pts] of [[e.from, e.to, e.points], [e.to, e.from, [...e.points].reverse()]] as const) {
+    const side = ((e.lanes - 1) * Math.min(LANE_WIDTH, width / (e.oneway ? e.lanes : 2 * e.lanes))) / 2;
+    for (const [node, far, pts, flow] of [[e.from, e.to, e.points, 2], [e.to, e.from, [...e.points].reverse(), 1]] as const) {
       const q = at(pts, cumulative(pts), JUNCTION.armSample);
       const angle = heading(pts[0]!, q);
       const m = arms.get(node) ?? new Map();
       arms.set(node, m);
-      const key = armKey(e.base, far);
-      m.set(key, { angle, width: Math.max(m.get(key)?.width ?? 0, width) });
+      const key = armKey(e.base, far), was = m.get(key);
+      m.set(key, { angle, width: Math.max(was?.width ?? 0, width), side: Math.max(was?.side ?? 0, side), flow: (was?.flow ?? 0) | flow });
     }
   }
   const out = new Map<string, number>();
@@ -140,7 +141,10 @@ function setbacks(spec: NetworkSpec): Map<string, number> {
       for (const [other, b] of m) {
         if (other === base) continue;
         const phi = Math.abs(wrapPi(b.angle - a.angle)), sin = Math.sin(phi);
-        if (sin < JUNCTION.minSin) continue;
+        if (sin < JUNCTION.minSin) {
+          if (Math.cos(phi) > 0 && a.flow !== 3 && b.flow !== 3 && a.flow !== b.flow) d = Math.max(d, (JUNCTION.near + a.side + b.side) / Math.max(sin, 1e-3));
+          continue;
+        }
         d = Math.max(d, (b.width / 2 + (a.width / 2) * Math.cos(phi)) / sin);
       }
       d = Math.max(d, m.size >= 3 ? JUNCTION.floor : m.size === 2 ? JUNCTION.bend : 0);
