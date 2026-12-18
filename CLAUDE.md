@@ -2,13 +2,14 @@
 
 Interactive 3D model of the Portland, Maine peninsula, built from real city and state data. People look up lots, change streets, and see how modeled traffic reroutes. The full goal is in `docs/spec.md`. It is a large, long-term spec, so work on it one piece at a time.
 
-The code lives in the private GitHub repo `thfremont09-oss/portland-3d-sim`. An older copy from December 15, 2026 is in Cloudflare (`default/portland-twin`); don't work from it.
+The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is public. An older copy from December 15, 2026 is in Cloudflare (`default/portland-twin`); don't work from it.
 
 ## Commands
 
 - `npm install`, then `npm run build`: bundles `src/index.js` into `public/app.js`. `public/app.js` is committed, so rebuild it after every change in `src/`.
 - `npm run dev`: builds and serves the site locally.
-- `npm run deploy`: makes the site **public**. Only run it when the owner asks in so many words.
+- The live site is https://thfremont09-oss.github.io/portland-3d-sim/ (GitHub Pages, public). It serves the `gh-pages` branch, a copy of main's `public/` folder. It doesn't update on its own: run `scripts/site.sh` after merging into main. (A GitHub Actions workflow could do this automatically, but pushing one needs a GitHub sign-in with the `workflow` permission.) Planning issues people add are not saved there.
+- `npm run deploy`: makes the site **public** on Cloudflare too. Only run it when the owner asks in so many words.
 - To look at a page in a headless browser, open `index.html#shot`. That stops the draw loop. Then call `twin.frame(.016)` to draw one frame. `window.twin` also has `goTo`, `setMode`, `setTime`, `setSeason`, `select`, `step` and `change`.
 
 ## Where things are

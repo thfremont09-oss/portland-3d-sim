@@ -9,6 +9,8 @@ This is a model, not an official map or a traffic study.
     npm install
     npm run dev
 
+The live site is https://thfremont09-oss.github.io/portland-3d-sim/, served by GitHub Pages from the `gh-pages` branch. After merging into main, run `scripts/site.sh` to update it.
+
 `npm run deploy` makes it public on Cloudflare.
 
 ## What's here
