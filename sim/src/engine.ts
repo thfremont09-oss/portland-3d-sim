@@ -102,7 +102,7 @@ const ease = (u: number) => u * u * (3 - 2 * u);
 const slope = (u: number) => (u > 0 && u < 1 ? 6 * u * (1 - u) : 0);
 
 export const BEND = { near: 6, kink: 0.15 };
-export const MERGE = { zone: 150, minGap: 1, safeDecel: 4, urgentDecel: 8, courtesy: 0.5, courtesyAhead: 150, maxSideways: 20, blend: 2, sideSpeed: 2, seek: 3, coopDecel: 2, coopAhead: 40, coopMinSpeed: 2 };
+export const MERGE = { zone: 150, minGap: 1, safeDecel: 4, urgentDecel: 8, courtesy: 0.5, courtesyAhead: 150, maxSideways: 20, blend: 2, sideSpeed: 2, seek: 3, coopDecel: 2, coopAhead: 40, coopMinSpeed: 2, zipperAt: 5 };
 
 function idm(k: Vehicle, v: number, v0: number, gap: number, dv: number): number {
   const { accel, comfortDecel, minGap, headway, maxDecel } = k;
@@ -865,7 +865,8 @@ export class Sim {
           const dist = ramp.length - r.s;
           if (dist > MERGE.zone) break;
           const along = edge.length - dist;
-          if (r.v < MERGE.coopMinSpeed || r.waitingFor === c.id || along <= c.s + lengthOf(r) || along > c.s + MERGE.coopAhead) continue;
+          const zipper = dist < MERGE.zipperAt && r.stuck >= YIELD.zipperWait && c.v < YIELD.zipperSpeed;
+          if ((r.v < MERGE.coopMinSpeed && !zipper) || r.waitingFor === c.id || along <= c.s + lengthOf(r) || along > c.s + MERGE.coopAhead) continue;
           const want = Math.max(-MERGE.coopDecel, idm(kindOf(c), c.v, v0, along - lengthOf(r) - c.s, c.v - r.v));
           a = a ? Math.min(a, want) : want;
         }
