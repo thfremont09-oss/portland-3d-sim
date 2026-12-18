@@ -10,7 +10,7 @@ const V = new THREE.Vector3();
 
 // Crowds, kickoff and parking spaces come from the sources on the About panel. Share driving and 2.5 people a car are assumptions.
 const VENUES = {
-  fitz: { name: 'Fitzpatrick Stadium', tag: 'now', x: -1052, z: 47, fans: 6240, away: .3, lots: [[84, 2], [86, 2], [88, 1.5], [89, 1.5], [103, 1], [101, 1], [87, 1]],
+  fitz: { name: 'Fitzpatrick Stadium', tag: 'now', x: -1042, z: 38, fans: 6240, away: .3, lots: [[84, 2], [86, 2], [88, 1.5], [89, 1.5], [103, 1], [101, 1], [87, 1]],
     where: 'About 3 in 10 cars are assumed to park at the USM garage, which is off the peninsula, so they are left out.' },
   cass: { name: 'Cassidy Point', tag: 'proposed', x: -1235, z: 1800, fans: 10000, away: 0, site: 250, near: 1500, lots: [[109, 3], [110, 1], [111, 1], [108, 3], [98, .6], [95, .6], [94, .6]],
     where: 'The club has talked about 250 spaces on site and about 1,500 in nearby lots. Nothing is final.' },

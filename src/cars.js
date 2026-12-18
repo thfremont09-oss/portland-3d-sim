@@ -1,4 +1,4 @@
-// Moving cars, run by the simulation engine in sim/. Routes come from the traffic model; signal timing is a guess at real signal locations.
+// Moving cars, run by the simulation engine in sim/. Routes come from the traffic model. Lights and stop signs are at their real corners (data/streets.json); signal timing is a guess.
 // This is an illustration of the modelled flows, not a recording of real vehicles.
 import * as THREE from 'three';
 import { linkTime } from './sim.js';
@@ -6,6 +6,7 @@ import { Sim, FRAME_STRIDE, MARK_STRIDE } from '../sim/src/engine.ts';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
 import { toSpec, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
+import { StopSigns } from './stops.js';
 
 const PAINT = ['#e9ebea', '#c5cacc', '#8b9296', '#33393d', '#1f2427', '#8d2f2b', '#2f4f73', '#4f6a58', '#b9a37c', '#f4f2ea'];
 const DT = .2;
@@ -21,6 +22,9 @@ export class Cars {
     this.cones = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .6, emissive: '#5a1400' }), CRASH.cones); this.cones.frustumCulled = false; this.cones.castShadow = true; this.cones.count = 0; scene.add(this.cones);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);
   }
+  // Which corners have lights and which have stop signs. The traffic model in sim.js keeps its own list.
+  rules({ lights, stopArcs }) { this.lights = lights; this.stopAt = new Map(stopArcs); }
+  get clock() { return this.sim?.t ?? 0; }
   static paint() { return new THREE.Color(PAINT[Math.random() ** 1.3 * PAINT.length | 0]); }
   material() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .1 }), n = this.night;
@@ -30,7 +34,9 @@ export class Cars {
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
     this.g = g; this.res = res;
-    const old = this.sim; this.sim = new Sim(new Network(toSpec(g, this.net, this.both, res.v)), DT);
+    const old = this.sim; this.sim = new Sim(new Network(toSpec(g, { ...this.net, signals: this.lights ?? this.net.signals }, this.both, res.v)), DT);
+    this.plans = new Map(); for (const e of this.sim.net.edges.values()) if (e.signal) this.plans.set(e.to, e.signal);
+    this.signs = new StopSigns(this.sim, this.stopAt ?? new Map());
     this.routes = new RouteSampler(g, zones, od, res, this.sim.net);
     this.applyLive();
     if (old) { this.edit = this.sim.carryOver(old); for (const id of this.info.keys()) if (!this.sim.byId.has(id)) this.info.delete(id); } else { this.due = 0; this.info.clear(); }
@@ -82,9 +88,15 @@ export class Cars {
     return null;
   }
   green(a, node) { const e = this.sim?.net.edges.get(a); return !e?.signal || e.to !== node || lightFor(e.signal, a, this.sim.t) !== 'red'; }
+  signal(a, node) { const e = this.sim?.net.edges.get(a); return !e?.signal || e.to !== node ? 2 : { red: 0, yellow: 1, green: 2 }[lightFor(e.signal, a, this.sim.t)]; }
+  crossing(node, turn) {                        // people walk while the cars beside them have a green
+    const s = this.plans?.get(node); if (!s) return false; let t = (((this.sim.t - s.offset) % s.cycle) + s.cycle) % s.cycle;
+    for (const p of s.phases) { if (t < p.duration) return t < p.duration * .6 && p.green.length > 0 && p.green.every(a => Math.abs(Math.sin(this.sim.net.edge(a).headingOut + turn)) < .7071); t -= p.duration; }
+    return false;
+  }
   step(dt) {
     const sim = this.sim; if (!sim) return; this.due += Math.min(dt, .1);
-    while (this.due >= DT) { sim.step(); this.due -= DT; }
+    while (this.due >= DT) { this.signs.step(DT); sim.step(); this.due -= DT; }
     for (const f of sim.finished) this.info.delete(f.id); sim.finished.length = 0;
     for (const c of sim.byId.values()) if (c.stuck > 75) this.drop(c.id);
     for (let i = 0; i < 12 && sim.count < this.want; i++) this.spawn(i > 8);
@@ -93,11 +105,11 @@ export class Cars {
     const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = Math.min(2.6, Math.max(1, zoom / 420)), f = sim.frame(this.due); let i = 0;
     for (let o = 0; o < f.length && i < this.max; o += FRAME_STRIDE) {
       const it = this.info.get(f[o]); if (!it) continue;
-      v.set(f[o + 1], this.height(net.edges[f[o + 4]], f[o + 5]) + .45, f[o + 2]); q.setFromAxisAngle(up, f[o + 3]); s.set(k * (it.big ? 1.7 : 1), k * (it.big ? 1.75 : 1), k * (it.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i++, it.color);
+      v.set(f[o + 1], this.height(net.edges[f[o + 4]], f[o + 5]) + .24, f[o + 2]); q.setFromAxisAngle(up, f[o + 3]); s.set(k * (it.big ? 1.7 : 1), k * (it.big ? 1.75 : 1), k * (it.big ? 1.25 : 1)); m.compose(v, q, s); this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i++, it.color);
     }
     this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     const mk = sim.work.size ? sim.marks() : null; let n = 0; s.set(k, k, k);
-    if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .02, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }
+    if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .24, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }
     if (n || this.cones.count) { this.cones.count = n; this.cones.instanceMatrix.needsUpdate = true; }
   }
   height(e, S) {

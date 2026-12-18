@@ -77,11 +77,12 @@ function stadium({ x, z, turn, w = 76, d = 54, ft = 45 }) {
   const m = new THREE.Mesh(b.build(), solid); m.castShadow = m.receiveShadow = true; ghostGroup.add(m);
 }
 const geo = B.geo.attributes.position, hidden = new Map();
+const inStadium = (s, x, z) => { const dx = x - s.x, dz = z - s.z, c = Math.cos(s.turn), k = Math.sin(s.turn); return Math.abs(dx * c + dz * k) < 79 && Math.abs(dz * c - dx * k) < 57; };
 function clearUnder(shape) { // buildings standing where a stand-in goes are hidden while it shows
   for (const [b, ys] of hidden) { for (let i = b.start; i < b.end; i++) geo.setY(i, ys[i - b.start]); }
   const had = hidden.size; hidden.clear();
   for (const s of shape) for (const b of B.list) {
-    const under = q => { const dx = q[0] - s.x, dz = q[1] - s.z, c = Math.cos(s.turn), k = Math.sin(s.turn); return Math.abs(dx * c + dz * k) < 79 && Math.abs(dz * c - dx * k) < 57; };
+    const under = q => inStadium(s, q[0], q[1]);
     const hit = s.kind === 'stadium' ? b.ring.some(under) : b.p === s.p;
     if (!hit || hidden.has(b)) continue;
     const ys = []; for (let i = b.start; i < b.end; i++) { ys.push(geo.getY(i)); geo.setY(i, -60); }
@@ -98,7 +99,7 @@ export function ghosts() {
     if (it.shape.kind === 'stadium') { stadium(it.shape); under.push(it.shape); }
     else if (it.shape.ft > 0) { block(parcels[it.p], it.shape.ft, '#c21583', glass); }
   }
-  clearUnder(under);
+  clearUnder(under); hooks.covered = under.length ? (x, z) => under.some(s => inStadium(s, x, z)) : null; hooks.ghosts?.();   // no parked cars on a stand-in's field
   if (boxOn && S.sel?.kind === 'lot' && S.sel.p >= 0) { const l = limit(S.sel.p); if (l.ft) block(parcels[S.sel.p], l.ft, '#0b7f8f', glass); }
   redraw();
 }
