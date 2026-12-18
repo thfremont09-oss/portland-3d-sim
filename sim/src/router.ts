@@ -5,7 +5,11 @@ export const ROUTE = { signalDelay: 15 };
 export class Router {
   private trees = new Map<number, Int32Array>();
 
-  constructor(private readonly net: Network, private readonly weight?: (e: Edge) => number) {}
+  constructor(private readonly net: Network, private readonly weight?: (e: Edge) => number, readonly bus = false) {}
+
+  private usable(e: Edge): boolean {
+    return this.bus || !e.busOnly;
+  }
 
   cost(e: Edge): number {
     return this.weight ? this.weight(e) : e.length / e.speed + (e.signal ? ROUTE.signalDelay : 0);
@@ -22,6 +26,7 @@ export class Router {
       const [d, u] = heap.pop();
       if (d > (dist.get(u) ?? Infinity)) continue;
       for (const e of this.net.into.get(u) ?? []) {
+        if (!this.usable(e)) continue;
         const nd = d + this.cost(e);
         if (nd < (dist.get(e.from) ?? Infinity)) {
           dist.set(e.from, nd);
@@ -45,9 +50,19 @@ export class Router {
     for (let i = 0; i < queue.length; i++) {
       const u = queue[i]!, n = at.get(u)!, k = (n.x - d.x) ** 2 + (n.z - d.z) ** 2;
       if (k < bestD) { bestD = k; best = u; }
-      for (const e of this.net.out.get(u) ?? []) if (!e.connector && !via.has(e.to)) { via.set(e.to, e.id); queue.push(e.to); }
+      for (const e of this.net.out.get(u) ?? []) if (!e.connector && this.usable(e) && !via.has(e.to)) { via.set(e.to, e.id); queue.push(e.to); }
     }
     return best === from ? null : this.path(from, best);
+  }
+
+  exit(from: number): number[] | null {
+    const seen = new Set([from]), queue = [from];
+    for (let i = 0; i < queue.length; i++) {
+      const u = queue[i]!, outs = (this.net.out.get(u) ?? []).filter((e) => !e.connector && this.usable(e));
+      if (!outs.length) return this.path(from, u);
+      for (const e of outs) if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+    }
+    return null;
   }
 
   path(from: number, dest: number): number[] | null {

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign, K_PEAK } from '../../src/sim.js';
-import { Sim, type Trip } from '../src/engine';
+import { Sim, WAIT, type Trip } from '../src/engine';
 import { lightFor } from '../src/signal';
 import { summarize } from '../src/metrics';
-import { allowedLanes, Network, type Point } from '../src/network';
+import { allowedLanes, Network, type Edge, type Point } from '../src/network';
 import { RouteSampler, toSpec, turnVolumes, type TwinNet } from '../src/twin';
 
 const arg = (name: string, fallback: number) => {
@@ -40,6 +40,25 @@ const flags = new Uint8Array(raw.edges.length);
 for (let a = 0; a < g.m; a++) flags[g.edge[a]] |= g.dir[a] > 0 ? 1 : 2;
 const net = new Network(toSpec(g, raw as TwinNet, flags.map((b) => (b === 3 ? 1 : 0)), res.v, process.argv.includes('--no-turns') ? undefined : turnVolumes(g, raw.zones, od, res)));
 const sampler = new RouteSampler(g, raw.zones, od, res, net);
+if (process.env.LANES_OF) {
+for (const id of (process.env.LANES_OF ?? '').split(',').filter(Boolean).map(Number)) {
+  const e = net.edge(id);
+  console.log(`\n#${id} ${e.name}: ${e.lanes} lanes${e.bayLane >= 0 ? ` + bay lane ${e.bayLane}` : ''}, heading ${(e.headingOut * 180 / Math.PI).toFixed(0)}`);
+  const conns: Edge[] = [];
+  for (const o of net.out.get(e.to) ?? []) {
+    if (o.connector) continue;
+    const m = allowedLanes(e, o) >>> 0;
+    const lanes = [...Array(e.totalLanes).keys()].filter((l) => m & (1 << l));
+    for (const l of lanes) conns.push(net.connector(e, l, o));
+    console.log(`  -> ${o.name}#${o.id} heading ${(o.headingOut * 180 / Math.PI).toFixed(0)}: lanes ${lanes.join(',') || 'none'}, turn ${lanes.length ? net.connector(e, lanes[0]!, o).connector!.turn : '-'}, dst lanes ${lanes.map((l) => net.connector(e, l, o).connector!.dstLane).join(',')}`);
+  }
+  for (let i = 0; i < conns.length; i++) for (let j = i + 1; j < conns.length; j++) {
+    const a = conns[i]!.connector!, b = conns[j]!.connector!, f = net.foe(conns[i]!, conns[j]!);
+    if (f) console.log(`  conflict: lane ${a.srcLane ?? '?'}->${a.to.id} x lane ${b.srcLane ?? '?'}->${b.to.id}${f.merge ? ' (merge)' : ' (cross)'}`);
+  }
+}
+process.exit(0);
+}
 
 const perHour = od.reduce((a, b) => a + b, 0) * SCALE;
 const rand = mulberry32(SEED);
@@ -56,7 +75,7 @@ const t0 = performance.now();
 sim.run(WARM);
 const before = new Map([...sim.stats].map(([k, s]) => [k, s.out]));
 sim.finished.length = 0;
-const detours = sim.detours, gaveUp = sim.gaveUp;
+const detours = sim.detours, gaveUp = sim.gaveUp, lost = sim.lost;
 sim.run(HOUR);
 const ran = (performance.now() - t0) / 1000;
 
@@ -92,7 +111,7 @@ const r = summarize(sim, HOUR);
 const protectedLefts = net.spec.signals.filter((x) => x.phases.some((p) => p.green.length === 1 && x.phases.length > 2) || x.phases.filter((p) => p.green.length === 1).length >= 2).length;
 const counted = rows.filter((x) => x.measured);
 console.log(`Demand ${Math.round(perHour)} trips an hour (the traffic model's busiest hour${SCALE !== 1 ? ` x ${SCALE}` : ''}). Warm-up ${WARM / 60} min, then one hour measured. Ran in ${ran.toFixed(0)} s.`);
-console.log(`In the measured hour: ${r.trips} trips finished, ${r.onRoad} on the road at the end, ${sim.missed} missed turns taken another way, ${sim.detours - detours} detours, ${sim.gaveUp - gaveUp} gave up, average ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of time stopped.`);
+console.log(`In the measured hour: ${r.trips} trips finished, ${r.onRoad} on the road at the end, ${sim.missed} missed turns taken another way, ${sim.detours - detours} detours, ${sim.gaveUp - gaveUp} gave up, ${sim.lost - lost} drove off the map after a missed turn, average ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of time stopped.`);
 console.log(`Signals: ${net.spec.signals.length}, of which ${protectedLefts} give a direction its own phase for heavy left turns.`);
 console.log(`Counts: MaineDOT 2025 AADT x ${K_PEAK} busiest-hour share (assumed), halved per direction on two-way streets. ${counted.length} engine segments on counted streets, ${rows.length - counted.length} on MaineDOT estimates.\n`);
 console.log('| Compared with counted streets | Car-by-car engine | Friend\'s traffic model |\n| --- | ---: | ---: |');
@@ -175,4 +194,45 @@ if (process.env.WATCH) {
       if (w) { const we = w.route[w.idx]!; console.log(`     waits for ${w.id}: on ${we.name}#${we.id} lane ${w.lane} ${(we.length - w.s).toFixed(1)} m from end, v ${w.v.toFixed(1)} hold ${w.hold} yield ${w.yield} wf ${w.waitingFor} stuck ${w.stuck.toFixed(0)} next ${w.route[w.idx + 1]?.name}#${w.route[w.idx + 1]?.id} allowed ${(allowedLanes(we, w.route[w.idx + 1]!) >>> 0).toString(2)} lanes ${we.lanes}`); }
     }
   }
+}
+
+if (process.env.CENSUS) {
+  type C = NonNullable<ReturnType<typeof sim.byId.get>>;
+  const at = (c: C) => c.route[c.idx]!;
+  const tally = new Map<string, { n: number; queued: number }>();
+  let total = 0;
+  for (const [id, lanes] of sim.lanes) {
+    const e0 = net.edge(id);
+    if (e0.connector) continue;
+    for (const list of lanes) {
+      const h = list[0];
+      if (!h || h.v > 0.5 || h.stuck < 60) continue;
+      total++;
+      let c: C = h, why = '', seen = new Set<number>();
+      for (let hop = 0; ; hop++) {
+        if (seen.has(c.id) || hop > 60) { why = 'loop'; break; }
+        seen.add(c.id);
+        const e = at(c);
+        if (c.waitingFor > 0) { const y = sim.byId.get(c.waitingFor); if (!y) { why = 'gone'; break; } c = y; continue; }
+        if (c.waitingFor === WAIT.noRoom) {
+          const nx = c.route[c.idx + 1]!, k = net.connector(e, c.lane, nx), dl = sim.lanes.get(nx.id)?.[k.connector!.dstLane] ?? [];
+          const head = dl[0];
+          if (!head || head.v > 0.5) { why = 'room frees'; break; }
+          c = head; continue;
+        }
+        if (c.waitingFor === WAIT.clearing) { why = 'box clearing'; break; }
+        const list2 = sim.lanes.get(e.id)?.[c.lane] ?? [];
+        if (list2[0] !== c) { c = list2[0]!; continue; }
+        const nx = c.route[c.idx + 1];
+        why = e.signal && lightFor(e.signal, e.id, sim.t) !== 'green' ? 'red light' : nx && !(allowedLanes(e, nx) & (1 << c.lane)) ? 'wrong lane' : 'stalled';
+        break;
+      }
+      const e = at(c), base = e.connector ? e.connector.from : e;
+      const key = `${base.name}#${base.id} -> node ${base.to} (${why})`;
+      const t = tally.get(key) ?? { n: 0, queued: 0 };
+      t.n++; t.queued += list.length; tally.set(key, t);
+    }
+  }
+  console.log(`\nCensus: ${total} lane heads stopped over a minute. Where their waits end:`);
+  for (const [k, t] of [...tally].sort((a, b) => b[1].queued - a[1].queued).slice(0, 25)) console.log(`  ${String(t.queued).padStart(5)} cars behind ${String(t.n).padStart(3)} heads: ${k}`);
 }

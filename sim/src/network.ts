@@ -17,13 +17,18 @@ export interface EdgeSpec {
   bay?: number;
   name?: string;
   defaulted?: string[];
+  busOnly?: boolean;
 }
 
 export interface PhaseSpec { duration: number; green: number[] }
 
 export interface SignalSpec { node: number; offset: number; yellow: number; phases: PhaseSpec[]; source?: 'measured' | 'estimated' | 'guess' }
 
-export interface NetworkSpec { version: string; nodes: NodeSpec[]; edges: EdgeSpec[]; signals: SignalSpec[] }
+export interface OpeningSpec { at: number; duration: number }
+
+export interface BridgeSpec { name: string; gates: number[]; landings: number[]; warn: number; openings: OpeningSpec[]; source?: 'measured' | 'guess' }
+
+export interface NetworkSpec { version: string; nodes: NodeSpec[]; edges: EdgeSpec[]; signals: SignalSpec[]; bridges?: BridgeSpec[] }
 
 export interface Signal extends SignalSpec { cycle: number }
 
@@ -48,6 +53,8 @@ export interface Edge extends EdgeSpec {
   trimStart: number;
   connector?: Connector;
   signal?: Signal;
+  gate?: BridgeSpec;
+  landing?: BridgeSpec;
 }
 
 export interface Connector { node: number; from: Edge; to: Edge; srcLane: number; dstLane: number; turn: Turn }
@@ -58,13 +65,13 @@ export const LANE_WIDTH = 3.2;
 
 export const EXIT = { left: 1, straight: 2, right: 4 } as const;
 
-export const JUNCTION = { mergeSpeed: 20, mergeLength: 60, shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
+export const JUNCTION = { mergeSpeed: 20, mergeLength: 60, shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, fork: 40, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
 
-const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+export const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 
 const TAU = 2 * Math.PI;
 const wrap = (a: number) => ((a % TAU) + TAU) % TAU;
-const wrapPi = (a: number) => wrap(a + Math.PI) - Math.PI;
+export const wrapPi = (a: number) => wrap(a + Math.PI) - Math.PI;
 
 function cumulative(p: Point[]): number[] {
   const cum = [0];
@@ -120,16 +127,17 @@ function buildEdge(spec: EdgeSpec, trimA = 0, trimB = 0): Edge {
 const armKey = (base: number, far: number) => `${base}>${far}`;
 
 function setbacks(spec: NetworkSpec): Map<string, number> {
-  const arms = new Map<number, Map<string, { angle: number; width: number }>>();
+  const arms = new Map<number, Map<string, { angle: number; width: number; side: number; flow: number }>>();
   for (const e of spec.edges) {
     const width = e.width ?? e.lanes * LANE_WIDTH * (e.oneway ? 1 : 2);
-    for (const [node, far, pts] of [[e.from, e.to, e.points], [e.to, e.from, [...e.points].reverse()]] as const) {
+    const side = ((e.lanes - 1) * Math.min(LANE_WIDTH, width / (e.oneway ? e.lanes : 2 * e.lanes))) / 2;
+    for (const [node, far, pts, flow] of [[e.from, e.to, e.points, 2], [e.to, e.from, [...e.points].reverse(), 1]] as const) {
       const q = at(pts, cumulative(pts), JUNCTION.armSample);
       const angle = heading(pts[0]!, q);
       const m = arms.get(node) ?? new Map();
       arms.set(node, m);
-      const key = armKey(e.base, far);
-      m.set(key, { angle, width: Math.max(m.get(key)?.width ?? 0, width) });
+      const key = armKey(e.base, far), was = m.get(key);
+      m.set(key, { angle, width: Math.max(was?.width ?? 0, width), side: Math.max(was?.side ?? 0, side), flow: (was?.flow ?? 0) | flow });
     }
   }
   const out = new Map<string, number>();
@@ -139,7 +147,10 @@ function setbacks(spec: NetworkSpec): Map<string, number> {
       for (const [other, b] of m) {
         if (other === base) continue;
         const phi = Math.abs(wrapPi(b.angle - a.angle)), sin = Math.sin(phi);
-        if (sin < JUNCTION.minSin) continue;
+        if (sin < JUNCTION.minSin) {
+          if (Math.cos(phi) > 0 && a.flow !== 3 && b.flow !== 3 && a.flow !== b.flow) d = Math.max(d, (JUNCTION.near + a.side + b.side) / Math.max(sin, 1e-3));
+          continue;
+        }
         d = Math.max(d, (b.width / 2 + (a.width / 2) * Math.cos(phi)) / sin);
       }
       d = Math.max(d, m.size >= 3 ? JUNCTION.floor : m.size === 2 ? JUNCTION.bend : 0);
@@ -177,7 +188,7 @@ export class Network {
       this.into.set(e.to, inList);
     }
     for (const edge of this.edges.values()) {
-      const outs = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base);
+      const outs = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && !o.busOnly);
       if (!outs.length || outs.some((o) => turnBetween(edge, o) === 'straight')) continue;
       const same = outs.filter((o) => o.name && o.name === edge.name);
       const pool = same.length ? same : outs.filter((o) => o.priority >= edge.priority);
@@ -185,28 +196,32 @@ export class Network {
       if (best && Math.abs(deflection(edge, best)) < JUNCTION.throughBend) edge.through = best;
     }
     for (const edge of this.edges.values()) {
-      for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base) edge.exits |= EXIT[turnBetween(edge, o)];
-      const straight = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && turnBetween(edge, o) === 'straight');
+      for (const o of this.out.get(edge.to) ?? []) if (o.base !== edge.base && !o.busOnly) edge.exits |= EXIT[turnBetween(edge, o)];
+      const straight = (this.out.get(edge.to) ?? []).filter((o) => o.base !== edge.base && !o.busOnly && turnBetween(edge, o) === 'straight');
       if (straight.length < 2 || edge.lanes < 2) continue;
       const main = straight.reduce((a, b) => (b.priority * 100 + b.lanes > a.priority * 100 + a.lanes ? b : a));
       for (const o of straight) {
         if (o === main || o.priority >= main.priority) continue;
         const k = Math.max(1, Math.min(o.lanes, edge.lanes - 1)), all = (1 << edge.lanes) - 1;
-        const right = deflection(edge, o) < deflection(edge, main);
+        const right = rightOf(main, o);
         (edge.branchLanes ??= new Map()).set(o.id, right ? (1 << k) - 1 : all & ~((1 << (edge.lanes - k)) - 1));
       }
     }
     for (const r of this.edges.values()) {
-      const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base);
-      if (outs.length !== 1) continue;
+      const outs = (this.out.get(r.to) ?? []).filter((o) => o.base !== r.base && !o.busOnly);
+      if (r.busOnly || outs.length !== 1) continue;
       const o = outs[0]!;
-      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && m.priority > r.priority && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
+      const mains = (this.into.get(r.to) ?? []).filter((m) => m !== r && !m.busOnly && ((m.priority > r.priority && m.lanes >= r.lanes) || (m.priority === r.priority && m.lanes > r.lanes && Math.abs(Math.sin(r.headingOut - m.headingOut)) < JUNCTION.minSin)) && turnBetween(m, o) === 'straight' && allowedLanes(m, o) & 1);
       const m = mains[0];
       if (mains.length === 1 && Math.max(m!.speed, r.speed) >= JUNCTION.mergeSpeed && m!.length >= JUNCTION.mergeLength) { r.mergeInto = m; m!.merging = true; }
     }
     for (const s of spec.signals) {
       const signal: Signal = { ...s, cycle: s.phases.reduce((t, ph) => t + ph.duration, 0) };
       for (const edge of this.edges.values()) if (edge.to === s.node) edge.signal = signal;
+    }
+    for (const b of spec.bridges ?? []) {
+      for (const id of b.gates) this.edge(id).gate = b;
+      for (const id of b.landings) this.edge(id).landing = b;
     }
   }
 
@@ -326,6 +341,16 @@ export type Turn = 'left' | 'right' | 'straight';
 
 function deflection(a: Edge, b: Edge): number {
   return wrapPi(b.headingIn - a.headingOut);
+}
+
+function rightOf(main: Edge, o: Edge): boolean {
+  const [x, z] = pointAt(o, Math.min(o.length, JUNCTION.fork));
+  let best = Infinity, side = 0;
+  for (let s = 0; s <= Math.min(main.length, JUNCTION.fork * 3); s += JUNCTION.step * 4) {
+    const [mx, mz, h] = pointAt(main, s), d = Math.hypot(x - mx, z - mz);
+    if (d < best) { best = d; side = (x - mx) * Math.sin(h) + (z - mz) * Math.cos(h); }
+  }
+  return side > 0;
 }
 
 export function turnBetween(a: Edge, b: Edge): Turn {

@@ -22,7 +22,7 @@ function gridlocked(exit = true) {
     for (let k = 0; len - 1 - k * 5 > 0; k++) {
       const route = [e, (e % 4) + 1, ((e + 1) % 4) + 1, ((e + 2) % 4) + 1, ((e + 3) % 4) + 1];
       if (exit && route[route.length - 1] === 1) route.push(5);
-      sim.place(id++, route, 0, len - 1 - k * 5, 0, 0, 1, 4.5);
+      sim.place(id++, route, 0, len - 1 - k * 5, 0, 0, 1, 'car', 0);
     }
   }
   return sim;
@@ -62,6 +62,33 @@ describe('gridlock', () => {
     sim.run(JAM.giveUp + 120);
     expect(sim.detours).toBe(0);
     expect(sim.gaveUp).toBeGreaterThan(0);
+    spaced(sim);
+  });
+
+  it('a driver who cannot reach a full exit drives on off the map instead of blocking the through lane', () => {
+    const spec: NetworkSpec = {
+      version: '0.8',
+      nodes: [{ id: 1, x: 0, z: 0 }, { id: 2, x: 300, z: 0 }, { id: 3, x: 600, z: 0 }, { id: 4, x: 400, z: 100 }, { id: 5, x: 400, z: 300 }],
+      edges: [
+        { id: 1, base: 1, from: 1, to: 2, points: [[0, 0], [300, 0]], lanes: 2, speed: 25, oneway: true },
+        { id: 2, base: 2, from: 2, to: 3, points: [[300, 0], [600, 0]], lanes: 2, speed: 25, oneway: true },
+        { id: 3, base: 3, from: 2, to: 4, points: [[300, 0], [400, 100]], lanes: 1, speed: 15, oneway: true },
+        { id: 4, base: 4, from: 4, to: 5, points: [[400, 100], [400, 300]], lanes: 1, speed: 15, oneway: true },
+      ],
+      signals: [],
+    };
+    const sim = new Sim(new Network(spec));
+    sim.block(4, 0, 0, 200);
+    const ramp = sim.net.edge(3).length, road = sim.net.edge(1).length;
+    let id = 1;
+    for (let s = ramp - 1; s > 3; s -= 6) sim.place(id++, [3, 4], 0, s, 0, 0, 1, 'car', 0);
+    for (let s = road - 1; s > road - 100; s -= 6) sim.place(id++, [1, 3, 4], 0, s, 0, 0, 1, 'car', 0);
+    const wrong = id++, through = id++;
+    sim.place(wrong, [1, 3, 4], 0, road - 1, 0, 1, 1, 'car', 0);
+    sim.place(through, [1, 2], 0, road - 7, 0, 1, 1, 'car', 0);
+    sim.run(JAM.detour + 60);
+    expect(sim.finished.map((f) => f.id)).toEqual(expect.arrayContaining([wrong, through]));
+    expect(sim.gaveUp).toBe(0);
     spaced(sim);
   });
 });

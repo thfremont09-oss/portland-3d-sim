@@ -77,3 +77,36 @@ describe('lane use without a straight exit', () => {
     expect(allowedLanes(cross.edge(1), cross.edge(11))).toBe(0b100);
   });
 });
+
+describe('lane use where a ramp leaves the freeway', () => {
+  function fork(ramp: [number, number][]): Network {
+    return new Network({
+      version: '0.10',
+      nodes: [{ id: 1, x: -600, z: 0 }, { id: 2, x: 0, z: 0 }, { id: 3, x: 600, z: 0 }, { id: 4, x: ramp.at(-1)![0], z: ramp.at(-1)![1] }],
+      edges: [
+        { id: 1, base: 1, from: 1, to: 2, points: [[-600, 0], [0, 0]], lanes: 2, speed: 22, oneway: true, priority: 5, width: 8.5 },
+        { id: 2, base: 2, from: 2, to: 3, points: [[0, 0], [600, 0]], lanes: 2, speed: 22, oneway: true, priority: 5, width: 8.5 },
+        { id: 3, base: 3, from: 2, to: 4, points: ramp, lanes: 1, speed: 15, oneway: true, priority: 4, width: 5 },
+      ],
+      signals: [],
+    });
+  }
+
+  it('takes the exit from the right lane when the ramp leaves to the right', () => {
+    const net = fork([[0, 0], [60, 8], [300, 80]]);
+    expect(allowedLanes(net.edge(1), net.edge(3))).toBe(1);
+  });
+
+  it('drives on instead of waiting for a car stuck beside it at the end of the lane', () => {
+    const net = fork([[0, 0], [60, 8], [300, 80]]), sim = new Sim(net), end = net.edge(1).length;
+    sim.place(1, [1, 3], 0, end - 4, 0, 0);
+    sim.place(2, [1, 3], 0, end - 0.5, 0, 1);
+    for (let i = 0; i < 150; i++) sim.step();
+    expect([1, 2].map((id) => sim.byId.get(id)?.route[sim.byId.get(id)!.idx]!.id ?? 'done')).not.toContain(1);
+  });
+
+  it('judges the side by where the ramp goes, not by its first few metres', () => {
+    const net = fork([[0, 0], [30, -0.6], [70, 4.8], [300, 40]]);
+    expect(allowedLanes(net.edge(1), net.edge(3))).toBe(1);
+  });
+});

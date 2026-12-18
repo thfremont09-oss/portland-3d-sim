@@ -2,10 +2,10 @@ name: sim
 
 on:
   pull_request:
-    paths: ['sim/**', 'contract/**', 'pipeline/**', '.github/workflows/sim.yml']
+    paths: ['sim/**', 'contract/**', 'pipeline/**', 'src/**', 'public/**', 'test/**', '.github/workflows/sim.yml']
   push:
     branches: [main]
-    paths: ['sim/**', 'contract/**', 'pipeline/**', '.github/workflows/sim.yml']
+    paths: ['sim/**', 'contract/**', 'pipeline/**', 'src/**', 'public/**', 'test/**', '.github/workflows/sim.yml']
 
 jobs:
   test:
@@ -32,3 +32,16 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s pipeline/population/tests -t pipeline/population
+      - run: python -m unittest discover -s pipeline/transit/tests -t pipeline/transit
+
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci
+        working-directory: sim
+      - run: node --test "test/*.test.mjs"

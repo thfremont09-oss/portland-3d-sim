@@ -23,7 +23,10 @@ export interface Results {
 }
 
 export function summarize(sim: Sim, seconds: number, top = 10): Results {
-  const done = sim.finished;
+  const done = sim.finished.filter((f) => f.kind !== 'bus');
+  const buses = [...sim.byId.values()].filter((c) => c.kind === 'bus');
+  let busMeters = buses.reduce((t, c) => t + c.dist, 0);
+  for (const f of sim.finished) if (f.kind === 'bus') busMeters += f.dist;
   const time = done.reduce((t, f) => t + (f.arrive - f.depart), 0);
   const dist = done.reduce((t, f) => t + f.dist, 0);
   const stopped = done.reduce((t, f) => t + f.stopped, 0);
@@ -49,8 +52,8 @@ export function summarize(sim: Sim, seconds: number, top = 10): Results {
     meanMinutes: done.length ? time / done.length / 60 : 0,
     meanMph: time ? dist / time * 3600 / MILE : 0,
     shareStopped: time ? stopped / time : 0,
-    vehicleMiles: meters / MILE,
-    onRoad: sim.count,
+    vehicleMiles: (meters - busMeters) / MILE,
+    onRoad: sim.count - buses.length,
     detours: sim.detours,
     gaveUp: sim.gaveUp,
     streets,
@@ -97,4 +100,63 @@ export function compare(before: NetworkSpec, after: NetworkSpec, trips: Trip[], 
     return summarize(sim, seconds);
   };
   return { before: run(a, trips), after: run(b, moved), lostTrips: trips.length - moved.length };
+}
+
+export const ON_TIME = { early: 60, late: 360, bunched: 0.5 };
+
+export interface Departure { line: string; stop: number; sched: number; late: number }
+
+export interface BusLog { departures: Departure[]; dwell: number[]; boarded: number; left: number; peak: number; peakLine: string; buses: number }
+
+export interface BusResults {
+  buses: number;
+  riders: number;
+  leftBehind: number;
+  peakLoad: number;
+  peakLine: string;
+  meanDwell: number;
+  departures: number;
+  meanLate: number;
+  onTime: number;
+  early: number;
+  late: number;
+  headways: number;
+  headwayCv: number;
+  bunched: number;
+}
+
+export function busResults(log: BusLog): BusResults {
+  const d = log.departures, n = d.length || 1;
+  const groups = new Map<string, Departure[]>();
+  for (const x of d) groups.set(`${x.line}:${x.stop}`, [...(groups.get(`${x.line}:${x.stop}`) ?? []), x]);
+  const dev: number[] = [], sched: number[] = [];
+  let bunched = 0;
+  for (const g of groups.values()) {
+    g.sort((a, b) => a.sched - b.sched);
+    for (let i = 1; i < g.length; i++) {
+      const h = g[i]!.sched - g[i - 1]!.sched, actual = h + g[i]!.late - g[i - 1]!.late;
+      if (h <= 0) continue;
+      sched.push(h);
+      dev.push(actual - h);
+      if (actual < h * ON_TIME.bunched) bunched++;
+    }
+  }
+  const mean = (a: number[]) => a.reduce((t, x) => t + x, 0) / (a.length || 1);
+  const m = mean(dev);
+  return {
+    buses: log.buses,
+    riders: log.boarded,
+    leftBehind: log.left,
+    peakLoad: log.peak,
+    peakLine: log.peakLine,
+    meanDwell: mean(log.dwell),
+    departures: d.length,
+    meanLate: mean(d.map((x) => x.late)) / 60,
+    onTime: d.filter((x) => x.late > -ON_TIME.early && x.late < ON_TIME.late).length / n,
+    early: d.filter((x) => x.late <= -ON_TIME.early).length / n,
+    late: d.filter((x) => x.late >= ON_TIME.late).length / n,
+    headways: sched.length,
+    headwayCv: sched.length ? Math.sqrt(mean(dev.map((x) => (x - m) ** 2))) / mean(sched) : 0,
+    bunched: sched.length ? bunched / sched.length : 0,
+  };
 }
