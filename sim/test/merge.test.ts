@@ -72,6 +72,21 @@ describe('freeway on-ramp', () => {
     expect(net.edge(1).mergeInto).toBeUndefined();
   });
 
+  it('does not merge a wider street into a narrower off-ramp that joins it', () => {
+    const net = new Network({
+      version: '0.10',
+      nodes: [{ id: 1, x: -300, z: 45 }, { id: 2, x: 0, z: 0 }, { id: 3, x: 300, z: 0 }, { id: 4, x: -300, z: -48 }],
+      edges: [
+        { id: 1, base: 1, from: 1, to: 2, points: [[-300, 45], [0, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 11.6 },
+        { id: 2, base: 2, from: 2, to: 3, points: [[0, 0], [300, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 11.6 },
+        { id: 3, base: 3, from: 4, to: 2, points: [[-300, -48], [0, 0]], lanes: 1, speed: 22, oneway: true, priority: 4, width: 5 },
+      ],
+      signals: [],
+    });
+    expect(net.edge(1).mergeInto).toBeUndefined();
+    expect(net.edge(3).merging).toBe(false);
+  });
+
   it('treats a road with fewer lanes that slides into the freeway at a shallow angle as a ramp', () => {
     const net = new Network(shallow());
     expect(net.edge(3).mergeInto?.id).toBe(1);
