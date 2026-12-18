@@ -890,12 +890,18 @@ export class Sim {
     return a;
   }
 
+  private rearOf(edge: Edge, lane: number): Car | undefined {
+    let rear = this.lanesOf(edge)[lane]!.at(-1);
+    for (const x of this.leaving.get(edge.id) ?? []) if (x.change > 0 && x.from === lane && (!rear || x.s < rear.s)) rear = x;
+    return rear;
+  }
+
   private gapAhead(c: Car, edge: Edge, lane: number): { gap: number; dv: number; hold: boolean } {
     if (c.idx === c.route.length - 1) return { gap: Infinity, dv: 0, hold: false };
     const dist = edge.length - c.s;
     const next = c.route[c.idx + 1]!;
     if (edge.connector) {
-      const rear = this.lanesOf(next)[edge.connector.dstLane]!.at(-1);
+      const rear = this.rearOf(next, edge.connector.dstLane);
       return rear ? { gap: dist + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false } : { gap: Infinity, dv: 0, hold: false };
     }
     const wrongLane = !(allowedLanes(edge, next) & (1 << lane)) && dist < LANES.waitAt && c.stuck < LANES.giveUp;
@@ -903,7 +909,7 @@ export class Sim {
     const inBox = k && this.lanesOf(k)[0]!.at(-1);
     if (this.stopsFor(c, edge) || (lane === c.lane && c.yield) || wrongLane) return { gap: inBox ? Math.min(dist, dist + inBox.s - lengthOf(inBox)) : dist, dv: c.v, hold: true };
     if (inBox) return { gap: dist + inBox.s - lengthOf(inBox), dv: c.v - inBox.v, hold: false };
-    const rear = this.lanesOf(next)[k!.connector!.dstLane]!.at(-1);
+    const rear = this.rearOf(next, k!.connector!.dstLane);
     if (!rear) return { gap: Infinity, dv: 0, hold: false };
     return { gap: dist + k!.length + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false };
   }
