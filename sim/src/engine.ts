@@ -293,9 +293,24 @@ export class Sim {
     const list = this.lanesOf(edge)[l]!;
     const i = this.slot(list, s);
     const ahead = list[i - 1], behind = list[i];
-    if ((ahead && ahead.s - s < lengthOf(ahead) + gap) || (behind && s - behind.s < KINDS[kind].length + gap)) return false;
+    if ((ahead && ahead.s - s < lengthOf(ahead) + gap) || (behind && s - behind.s < KINDS[kind].length + gap) || (gap > 0 && this.crowded(edge, l, s, KINDS[kind].length))) return false;
     list.splice(i, 0, this.car(id, this.t, route, idx, l, s, Math.min(v, edge.speed * speedFactor), speedFactor, kind));
     return true;
+  }
+
+  private crowded(edge: Edge, lane: number, s: number, length: number): boolean {
+    const reach = length + KINDS.bus.length;
+    const near = (node: number) => {
+      const [x, z] = lanePoint(edge, s, laneOffset(edge, lane));
+      for (const k of this.net.junctions.get(node) ?? []) {
+        for (const c of this.lanes.get(k.id)?.[0] ?? []) {
+          const [cx, cz] = pointAt(k, c.s);
+          if (Math.hypot(cx - x, cz - z) < length + lengthOf(c)) return true;
+        }
+      }
+      return false;
+    };
+    return (s < reach && near(edge.from)) || (edge.length - s < reach && near(edge.to));
   }
 
   remove(id: number): Car | undefined {

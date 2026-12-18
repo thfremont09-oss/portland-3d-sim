@@ -38,4 +38,13 @@ describe('cars never overlap', () => {
     for (let id = 3; id <= 40; id++) s.place(id, [IN.W, OUT.E], 0, 240 - id * 5, 8, id % 2);
     expect(watch(s, 90)).toEqual([]);
   });
+
+  it('when a new car is placed where a car is still crossing the junction', () => {
+    const s = new Sim(new Network(cross()));
+    s.place(1, [IN.W, OUT.E], 0, s.net.edge(IN.W).length - 3, 8, 0);
+    while (!s.byId.get(1)!.route[s.byId.get(1)!.idx]!.connector) s.step();
+    expect(s.place(2, [OUT.E], 0, 0, 5)).toBe(false);
+    expect(s.place(3, [OUT.S], 0, 60, 5)).toBe(true);
+    expect(drawnOverlaps(s)).toEqual([]);
+  });
 });
