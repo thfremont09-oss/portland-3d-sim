@@ -147,15 +147,22 @@ function box(m, x, y, z, w, h, d, c, e, an = 0) {
 }
 function cone(m, x, y, z, r, h, c, e) { for (let i = 0; i < 8; i++) { const a = i / 8 * 6.2832, b = (i + 1) / 8 * 6.2832, k = (a + b) / 2, n = [Math.cos(k) * .95, .3, Math.sin(k) * .95]; m.tri(m.v(x + Math.cos(a) * r, y, z + Math.sin(a) * r, ...n, c, e), m.v(x, y + h, z, ...n, c, e), m.v(x + Math.cos(b) * r, y, z + Math.sin(b) * r, ...n, c, e)); } }
 
-// ---------- streets: ribbons draped on the terrain, with decks over water
+// ---------- streets: ribbons draped on the terrain, with decks over water and over other roads
 // `real` lists the blocks whose true pavement is in data/streets.json. Their ribbon only shows in the Traffic and Parking views.
-export function makeStreets(net, T, wet, real = []) {
+// `bridges` (data/bridges.json, from the 2020 laser scan) gives the deck height along streets that run on a bridge,
+// and `lift` gives the same height for the real pavement on those decks. The terrain itself is bare earth, with bridges taken out.
+export function makeStreets(net, T, wet, real = [], bridges = {}) {
   real.forEach(i => { net.edges[i].real = true; }); const bare = new Uint8Array(net.nodes.length); net.edges.forEach(e => { if (!e.real) bare[e.a] = bare[e.b] = 1; });
   const ny = net.nodes.map(([a, b]) => wet(dm(a), dm(b)) ? Math.max(9, T.h(dm(a), dm(b))) : T.h(dm(a), dm(b)));
-  net.edges.forEach(e => {
+  net.edges.forEach((e, k) => {
     const raw = pts(e.p), P = []; for (let i = 0; i < raw.length - 1; i++) { const a = raw[i], b = raw[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6)); for (let k = 0; k < n; k++) P.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } P.push(raw[raw.length - 1]);
     const S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const len = S[S.length - 1] || 1;
     const over = P.some(p => wet(p[0], p[1])); e.y = P.map((p, i) => { const f = S[i] / len; return over ? Math.max(wet(p[0], p[1]) ? -9 : T.h(p[0], p[1]), ny[e.a] * (1 - f) + ny[e.b] * f + Math.sin(f * Math.PI) * Math.min(3, len * .01)) : T.h(p[0], p[1]); });
+    e.lift = null; for (const [s0, step, ys] of bridges.edges?.[k] || []) {   // measured deck heights
+      const s1 = s0 + step * (ys.length - 1); e.lift ??= new Uint8Array(P.length);
+      P.forEach((p, i) => { if (S[i] < s0 - .01 || S[i] > s1 + .01) return; const f = Math.min(ys.length - 1.001, (S[i] - s0) / step), j = f | 0, y = (ys[j] + (ys[j + 1] - ys[j]) * (f - j)) / 10; if (y > e.y[i]) e.y[i] = y; if (e.y[i] - T.h(p[0], p[1]) > 1.5) e.lift[i] = 1; });
+      if (s0 <= step) ny[e.a] = Math.max(ny[e.a], ys[0] / 10); if (s1 >= len - step) ny[e.b] = Math.max(ny[e.b], ys[ys.length - 1] / 10);
+    }
     e.P = P; e.S = S; e.L = len; e.N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });   // N points to the right of travel
   });
   const up = [0, 1, 0], ribbon = (m, e, a, b, dy, col) => { const s = m.count; e.P.forEach((p, i) => { const n = e.N[i]; for (const o of [a, b]) m.v(p[0] + n[0] * o, e.y[i] + dy, p[1] + n[1] * o, ...up, col); if (i) { const k = s + i * 2; m.tri(k - 2, k - 1, k); m.tri(k, k - 1, k + 1); } }); return [s, m.count]; };
@@ -169,9 +176,11 @@ export function makeStreets(net, T, wet, real = []) {
   function dash(m, e, w, n) { for (let l = 1; l < n; l++) { const o = -w / 2 + w * l / n; for (let i = 0; i < e.P.length - 1; i += 2) { const s = m.count; for (const k of [i, i + 1]) for (const q of [o - .1, o + .1]) m.v(e.P[k][0] + e.N[k][0] * q, e.y[k] + .56, e.P[k][1] + e.N[k][1] * q, ...up, WHT); m.tri(s, s + 1, s + 2); m.tri(s + 2, s + 1, s + 3); } } }
   const nodeR = net.nodes.map(([a, b], i) => { const x = dm(a), z = dm(b), hw = net.edges; return deg[i] > 1 ? disc(road, x, ny[i] + .41, z, wide[i] / 2, ASPH) : null; });
   net.nodes.forEach(([a, b], i) => deg[i] > 1 && bare[i] && disc(walk, dm(a), ny[i] + .09, dm(b), wide[i] / 2 + 2, WALK));
-  const deck = new Mesh3(), CON = rgb('#a9aaa5'); net.edges.forEach(e => { e.P.forEach((p, i) => { if (!i) return; const q = e.P[i - 1]; if (!wet(p[0], p[1]) && !wet(q[0], q[1])) return; for (const s of [-1, 1]) { const o = s * (e.w / 2 + .5), A = [q[0] + e.N[i - 1][0] * o, q[1] + e.N[i - 1][1] * o], C = [p[0] + e.N[i][0] * o, p[1] + e.N[i][1] * o], n = [e.N[i][0] * s, 0, e.N[i][1] * s], k = [deck.v(A[0], e.y[i - 1] - 1.3, A[1], ...n, CON), deck.v(C[0], e.y[i] - 1.3, C[1], ...n, CON), deck.v(C[0], e.y[i] + 1, C[1], ...n, CON), deck.v(A[0], e.y[i - 1] + 1, A[1], ...n, CON)]; deck.tri(k[0], k[1], k[2]); deck.tri(k[0], k[2], k[3]); } if (i % 5 === 0) box(deck, p[0], -2, p[1], 2, e.y[i] + .6, 2, CON); }); });
+  const deck = new Mesh3(), CON = rgb('#a9aaa5'); net.edges.forEach(e => { e.P.forEach((p, i) => { if (!i) return; const q = e.P[i - 1]; const water = wet(p[0], p[1]) || wet(q[0], q[1]); if (!water && !(e.lift?.[i] && e.lift[i - 1])) return; for (const s of [-1, 1]) { const o = s * (e.w / 2 + (e.hwy ? .5 : 2.4)), A = [q[0] + e.N[i - 1][0] * o, q[1] + e.N[i - 1][1] * o], C = [p[0] + e.N[i][0] * o, p[1] + e.N[i][1] * o], n = [e.N[i][0] * s, 0, e.N[i][1] * s], k = [deck.v(A[0], e.y[i - 1] - 1.3, A[1], ...n, CON), deck.v(C[0], e.y[i] - 1.3, C[1], ...n, CON), deck.v(C[0], e.y[i] + 1, C[1], ...n, CON), deck.v(A[0], e.y[i - 1] + 1, A[1], ...n, CON)]; deck.tri(k[0], k[1], k[2]); deck.tri(k[0], k[2], k[3]); } if (water && i % 5 === 0) box(deck, p[0], -2, p[1], 2, e.y[i] + .6, 2, CON); }); });   // over land the scan doesn't say where the piers stand, so none are drawn
   const geo = road.build(), skip = new Uint8Array(road.count), hide = r => { if (r) skip.fill(1, r[0], r[1]); }; net.edges.forEach(e => e.real && hide(e.r)); nodeR.forEach((r, i) => !bare[i] && hide(r)); const some = []; for (let i = 0; i < road.i.length; i += 3) if (!skip[road.i[i]]) some.push(road.i[i], road.i[i + 1], road.i[i + 2]);
-  return { road: geo, all: geo.index, part: new THREE.BufferAttribute(new Uint32Array(some), 1), walk: walk.build(), mark: mark.build(), deck: deck.build(), nodeR, base: geo.attributes.color.array.slice(), ny, ribbon };
+  const C = bridges.cell || 2, cells = new Map(), key = (i, j) => (i + 40000) * 80000 + j + 40000; for (let i = 0, L = bridges.lift || []; i < L.length; i += 3) cells.set(key(L[i], L[i + 1]), L[i + 2] / 10);
+  const lift = (x, z) => cells.get(key(Math.floor(x / C), Math.floor(z / C))) ?? null;   // height of the real pavement on a deck, or null
+  return { lift, road: geo, all: geo.index, part: new THREE.BufferAttribute(new Uint32Array(some), 1), walk: walk.build(), mark: mark.build(), deck: deck.build(), nodeR, base: geo.attributes.color.array.slice(), ny, ribbon };
 }
 
 export function makeShore(city, T) {          // granite edge where land meets water

@@ -23,6 +23,7 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/streets.js` and `public/data/streets.json`: real pavement, sidewalks, crosswalks, lane lines, arrows, signal poles, flashers and stop signs, made by `scripts/streets.py`. It also says which corners have traffic lights and which have stop signs, and the moving cars obey it. In the Traffic and Parking views the colored streets from `net.json` are drawn over it.
 - `src/lots.js` and `public/data/lots.json`: parking lots, driveways and private lanes, made by `scripts/lots.py`. Outlines are the city's. Rows of spaces are found in the 2022 aerial photo (downloaded to `raw/photo/`). The parked cars are simulated.
 - `src/draw.js`: small drawing helpers shared by `fields.js`, `streets.js` and `lots.js`
+- `public/data/bridges.json`: deck heights along streets that run on a bridge, made by `scripts/bridges.py` from the 2020 laser scan (deck points are class 17). The terrain is bare earth, with bridges taken out, so without it every bridge dips to the road below. It decides which road is on top by checking that the ground just past the deck is at deck height. `lift` raises the real pavement on decks (so far Deering Ave over I-295, Fore River Pkwy over the railway, Cassidy Point Dr). Rerun it after `streets.py`.
 - `public/data/roofs.json`: measured heights and roof shapes, made by `scripts/roofs.py` from the 2020 USGS laser scan. It goes with `city.json` by building order, so rerun it after `export.py`.
 - `LANDMARKS` in `src/city.js`: buildings shaped by hand from scan measurements. So far the Portland Observatory.
 - `public/data/rules.json`: height limits and uses by zone, plus limits by city lot number, read off the Height Map (page 137 of the land use code, revised August 24, 2026). Kept by hand.
@@ -53,6 +54,7 @@ Units: metres in code, decimetres in the data files. x is east, y is up, z is so
     python3 scripts/fields.py
     python3 scripts/streets.py
     python3 scripts/lots.py
+    python3 scripts/bridges.py
 
 Downloads go in `raw/`, which is not committed. `fetch.py` needs network access to `gis.portlandmaine.gov`, `arcgisserver.maine.gov`, `services1.arcgis.com`, `gis.maine.gov`, `overpass-api.de` and `elevation.nationalmap.gov`. `build.py` depends on the exact terrain box and size that `fetch.py` asks for.
 
@@ -86,6 +88,7 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 - Stop signs are from the 2017-2018 sign survey, so corners changed since then may be wrong. Washington Ave at Fox and at Walnut have lights on OpenStreetMap and in the 2022 photo but not in the city's records, so their poles are placed by guess. Oxford & Preble is on the city's signal list but only has flashing warning lights and stop signs, so it is a stop. Signal timing is estimated from the model's traffic, not the city's real timing. Two of the 61 lights (nodes 386 on State St and 571 at W Commercial St and Fore River Pkwy) always show green, because the engine only runs lights where three or more streets lead in.
 - A few stop corners (Spring & Park, Clark & Danforth, Vaughan & West, Oxford & Preble) have a real flashing warning light hung over the road. It is not a traffic light. Red for drivers with a stop sign and yellow for the rest is a guess.
 - Pavement, sidewalks and paint cover 965 street segments. Highways, ramps, bridges and private roads are still drawn as plain ribbons.
+- Bridges: deck heights are measured, but decks are drawn as the street's ribbon with plain concrete sides. Piers are drawn only in water, since the scan doesn't show where they stand over land. Only the 10 downloaded scan tiles are used; all 37 places where two streets cross without meeting are inside them.
 - Parking lots: 999 lots. In 604 of them, software found about 17,950 painted spaces in the 2022 photo. In 275 smaller lots with no visible lines, about 2,150 spaces are a guess and no lines are drawn. 120 have no spaces. Against the six lots on the peninsula with a published count, four matched closely (3 of 3, 4 of 4, 7 of 7, 13 of 15), one was over (36 for 25) and one was missed (0 of 4). Worn lines, shade and parked cars hide some rows. Garages are still plain buildings with no cars on top.
 - Moving cars stop where the engine puts the line, worked out from street widths, not at the painted stop line. At some wide corners a car's front reaches the crosswalk.
 - Trucks are off (`TRUCKS` in `cars.js`). In the engine as of December 18, 2026, a 7.1 m truck overlaps cars in the next lane on bends and narrow streets, for up to half a minute. The model is ready. Buses are drawn when the engine runs them; the page doesn't start METRO's timetable yet.

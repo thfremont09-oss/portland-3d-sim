@@ -22,7 +22,7 @@ async function json(u, share) {
 }
 const idle = () => new Promise(r => setTimeout(r));
 async function boot() {
-  let scan; [city, parcels, net, scan, sports, streets] = await Promise.all(['city', 'parcels', 'net', 'roofs', 'fields', 'streets'].map(f => json(`data/${f}.json`)));
+  let scan, bridges; [city, parcels, net, scan, sports, streets, bridges] = await Promise.all(['city', 'parcels', 'net', 'roofs', 'fields', 'streets', 'bridges'].map(f => json(`data/${f}.json`)));
   if (scan.buildings !== city.buildings.length) throw new Error('roofs.json does not match city.json. Run scripts/roofs.py again.');
   $('#loadn').textContent = 'Raising 4,592 buildings'; await idle();
   T = makeTerrain(city, sports.terrain); W = waterMask(city, T); setupScene();
@@ -30,10 +30,10 @@ async function boot() {
   const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0); add(new THREE.Mesh(T.geo, tm), 0, 1);
   add(new THREE.Mesh(makeShore(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: 2 })), 0, 1);
   B = makeBuildings(city, parcels, T, scan.roofs); bMat = facade(); B.mesh = add(new THREE.Mesh(B.geo, bMat), 1, 1); await idle();
-  R = makeStreets(net, T, W, streets.covered); roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }); const flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(flat, .7); Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: .35, polygonOffsetUnits: 1 });
+  R = makeStreets(net, T, W, streets.covered, bridges); roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }); const flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(flat, .7); Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: .35, polygonOffsetUnits: 1 });
   R.walkMesh = add(new THREE.Mesh(R.walk, flat), 0, 1); R.mesh = add(new THREE.Mesh(R.road, roadMat), 0, 1); R.markMesh = add(new THREE.Mesh(R.mark, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })), 0, 1); add(new THREE.Mesh(R.deck, new THREE.MeshStandardMaterial({ vertexColors: true, side: 2 })), 1, 1); add(new THREE.Mesh(makeRail(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, side: 2 })), 0, 1);
   const F = makeFields(sports, T), paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(paint, .5); Object.assign(paint, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); add(new THREE.Mesh(F.flat, paint), 0, 1); add(new THREE.Mesh(F.up, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: 2 })), 1, 1);
-  corners = makeCorners(streets, T, small); corners.roads.material = roadMat; snowy(corners.sidewalks.material, .7); scene.add(corners.group);
+  corners = makeCorners(streets, { ...T, h: (x, z) => R.lift(x, z) ?? T.h(x, z) }, small); corners.roads.material = roadMat; snowy(corners.sidewalks.material, .7); scene.add(corners.group);   // real pavement follows bridge decks
   plantTrees(); hi = { g: new THREE.Group() }; scene.add(hi.g);
   indexAll(); const b = bytes(net.od), n = net.zones.length; od = new Float64Array(n * n); for (let i = 0; i < n * n; i++) od[i] = (b[i * 2] | b[i * 2 + 1] << 8) / 20;
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();

@@ -48,6 +48,7 @@ The live site is https://thfremont09-oss.github.io/portland-3d-sim/, served by G
     python3 scripts/fields.py
     python3 scripts/streets.py
     python3 scripts/lots.py
+    python3 scripts/bridges.py
 
 Downloads go in `raw/`, which isn't saved in the repo.
 
