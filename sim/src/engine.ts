@@ -866,7 +866,7 @@ export class Sim {
     for (const d of [-1, 1]) {
       for (const y of lanes[c.lane + d] ?? []) {
         if (y.s <= c.s + 0.5) break;
-        if (y.signal === c.lane && y.s < c.s + LANES.letIn && (!x || y.s < x.s)) x = y;
+        if (y.signal === c.lane && y.s < c.s + LANES.letIn && !(y.hold && y.s - lengthOf(y) < c.s) && (!x || y.s < x.s)) x = y;
       }
     }
     return x ? Math.max(-LANES.letInDecel, idm(kindOf(c), c.v, v0, x.s - lengthOf(x) - c.s, c.v - x.v)) : 0;
