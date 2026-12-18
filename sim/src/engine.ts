@@ -1,4 +1,4 @@
-import { allowedLanes, laneOffset, lanePoint, Network, pointAt, type Edge } from './network';
+import { allowedLanes, heading, laneOffset, lanePoint, Network, pointAt, wrapPi, type Edge } from './network';
 import { Router } from './router';
 import { lightFor, shouldStop } from './signal';
 
@@ -101,6 +101,7 @@ export const STOP = { reach: 0.5, look: 250, firstId: 16_777_215 };
 const ease = (u: number) => u * u * (3 - 2 * u);
 const slope = (u: number) => (u > 0 && u < 1 ? 6 * u * (1 - u) : 0);
 
+export const BEND = { near: 6, kink: 0.15 };
 export const MERGE = { zone: 150, minGap: 1, safeDecel: 4, urgentDecel: 8, courtesy: 0.5, courtesyAhead: 150, maxSideways: 20, blend: 2, sideSpeed: 2, seek: 3, coopDecel: 2, coopAhead: 40, coopMinSpeed: 2 };
 
 function idm(k: Vehicle, v: number, v0: number, gap: number, dv: number): number {
@@ -127,6 +128,8 @@ export class Sim {
   readonly byId = new Map<number, Car>();
   readonly work = new Map<number, Block>();
   private blocksOn = new Map<number, Block[]>();
+  private leaving = new Map<number, Car[]>();
+  private kinked = new Map<number, boolean>();
   private speed0 = new Map<number, number>();
   private blockSeq = 1;
   readonly stats = new Map<number, EdgeStats>();
@@ -453,6 +456,63 @@ export class Sim {
     return car;
   }
 
+  private findLeaving() {
+    this.leaving.clear();
+    for (const c of this.byId.values()) if (c.change > 0 && c.from !== c.lane) this.leaver(c.route[c.idx]!.id, c);
+  }
+
+  private leaver(id: number, c: Car) {
+    const list = this.leaving.get(id);
+    if (list) list.push(c); else this.leaving.set(id, [c]);
+  }
+
+  private crossing(id: number, lane: number, c: Car): boolean {
+    const out = this.leaving.get(id);
+    if (!out) return false;
+    for (const x of out) {
+      if (x === c || x.change <= 0 || x.from !== lane) continue;
+      if ((x.s > c.s ? x.s - lengthOf(x) - c.s : c.s - lengthOf(c) - x.s) < LANES.minGap) return true;
+    }
+    return false;
+  }
+
+  private gapTo(edge: Edge, c: Car, lead: Car): number {
+    const gap = lead.s - lengthOf(lead) - c.s;
+    if (gap >= BEND.near || !this.kinks(edge)) return gap;
+    const off = edge.connector ? 0 : laneOffset(edge, c.lane), [x0, z0] = lanePoint(edge, c.s, off), [x1, z1] = lanePoint(edge, lead.s, off);
+    return Math.min(gap, Math.hypot(x1 - x0, z1 - z0) - lengthOf(lead));
+  }
+
+  private kinks(edge: Edge): boolean {
+    let k = this.kinked.get(edge.id);
+    if (k === undefined) {
+      const p = edge.points;
+      k = false;
+      for (let i = 2; i < p.length && !k; i++) k = Math.abs(wrapPi(heading(p[i - 1]!, p[i]!) - heading(p[i - 2]!, p[i - 1]!))) > BEND.kink;
+      this.kinked.set(edge.id, k);
+    }
+    return k;
+  }
+
+  private aside(c: Car, edge: Edge, v0: number) {
+    const out = this.leaving.get(edge.id);
+    if (out) {
+      let x: Car | undefined;
+      for (const y of out) if (y !== c && y.change > 0 && y.from === c.lane && y.s > c.s && (!x || y.s < x.s)) x = y;
+      if (x) this.brakeFor(c, x, v0);
+    }
+    if (c.change > 0 && c.from !== c.lane) {
+      const old = this.lanes.get(edge.id)![c.from], y = old?.[this.slot(old, c.s) - 1];
+      if (y && y !== c) this.brakeFor(c, y, v0);
+    }
+  }
+
+  private brakeFor(c: Car, x: Car, v0: number) {
+    c.a = Math.min(c.a, idm(kindOf(c), c.v, v0, x.s - lengthOf(x) - c.s, c.v - x.v));
+  }
+
+
+
   private slot(list: Car[], s: number): number {
     let i = 0;
     while (i < list.length && list[i]!.s >= s) i++;
@@ -662,6 +722,7 @@ export class Sim {
   }
 
   private changeLanes() {
+    this.findLeaving();
     for (const [id, lanes] of this.lanes) {
       const edge = this.net.edge(id);
       if (edge.totalLanes < 2) continue;
@@ -704,6 +765,7 @@ export class Sim {
             const ahead = target[i - 1], behind = target[i];
             if (ahead && ahead.s - lengthOf(ahead) - c.s < LANES.minGap) continue;
             if (behind && c.s - lengthOf(c) - behind.s < LANES.minGap) continue;
+            if (this.crossing(id, tl, c)) continue;
             const v0 = edge.speed * c.speedFactor;
             const front = ahead ? undefined : this.gapAhead(c, edge, tl);
             const gained = ahead
@@ -730,6 +792,7 @@ export class Sim {
           c.from = c.lane;
           c.lane = best;
           c.change = LANES.duration;
+          this.leaver(id, c);
           this.laneChanges++;
         }
       }
@@ -758,7 +821,8 @@ export class Sim {
           if (lead) {
             c.hold = false;
             c.room = Infinity;
-            c.a = Math.min(idm(kindOf(c), c.v, v0, lead.s - lengthOf(lead) - c.s, c.v - lead.v), coop);
+            c.a = Math.min(idm(kindOf(c), c.v, v0, this.gapTo(edge, c, lead), c.v - lead.v), coop);
+            this.aside(c, edge, v0);
             if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
             if (c.next < c.stops.length) this.halt(c);
             return;
@@ -768,10 +832,11 @@ export class Sim {
           c.room = hold ? gap : gap - kindOf(c).jam;
           c.a = Math.min(idm(kindOf(c), c.v, v0, gap, dv), coop);
           const dist = edge.length - c.s;
-          if (!edge.connector && c.idx < c.route.length - 1 && dist < TURN.anticipate) {
-            const vt = this.net.connector(edge, c.lane, c.route[c.idx + 1]!).speed * c.speedFactor;
+          if (c.idx < c.route.length - 1 && dist < TURN.anticipate) {
+            const next = c.route[c.idx + 1]!, vt = (edge.connector ? next.speed : this.net.connector(edge, c.lane, next).speed) * c.speedFactor;
             if (c.v > vt) c.a = Math.min(c.a, Math.max(-kindOf(c).maxDecel, (vt * vt - c.v * c.v) / (2 * Math.max(dist, 1))));
           }
+          this.aside(c, edge, v0);
           if (this.blocksOn.has(edge.id)) this.obstacle(c, edge, v0);
           if (c.next < c.stops.length) this.halt(c);
         });
@@ -818,13 +883,13 @@ export class Sim {
       return rear ? { gap: dist + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false } : { gap: Infinity, dv: 0, hold: false };
     }
     const wrongLane = !(allowedLanes(edge, next) & (1 << lane)) && dist < LANES.waitAt && c.stuck < LANES.giveUp;
-    if (this.stopsFor(c, edge) || (lane === c.lane && c.yield) || wrongLane) return { gap: dist, dv: c.v, hold: true };
-    const k = this.net.connector(edge, lane, next);
-    const inBox = this.lanesOf(k)[0]!.at(-1);
+    const k = wrongLane ? undefined : this.net.connector(edge, lane, next);
+    const inBox = k && this.lanesOf(k)[0]!.at(-1);
+    if (this.stopsFor(c, edge) || (lane === c.lane && c.yield) || wrongLane) return { gap: inBox ? Math.min(dist, dist + inBox.s - lengthOf(inBox)) : dist, dv: c.v, hold: true };
     if (inBox) return { gap: dist + inBox.s - lengthOf(inBox), dv: c.v - inBox.v, hold: false };
-    const rear = this.lanesOf(next)[k.connector!.dstLane]!.at(-1);
+    const rear = this.lanesOf(next)[k!.connector!.dstLane]!.at(-1);
     if (!rear) return { gap: Infinity, dv: 0, hold: false };
-    return { gap: dist + k.length + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false };
+    return { gap: dist + k!.length + rear.s - lengthOf(rear), dv: c.v - rear.v, hold: false };
   }
 
   private move() {
