@@ -59,7 +59,7 @@ export const LANE_WIDTH = 3.2;
 
 export const EXIT = { left: 1, straight: 2, right: 4 } as const;
 
-export const JUNCTION = { mergeSpeed: 20, mergeLength: 60, shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
+export const JUNCTION = { mergeSpeed: 20, mergeLength: 60, shortLink: 50, throughBend: 1.3, maxSetback: 25, floor: 3, bend: 2, margin: 1, minSin: 0.26, armSample: 8, keep: 8, lateral: 2, fork: 40, minTurn: 3, near: 2.2, step: 0.5, firstId: 10_000_000 };
 
 export const heading = (a: Point, b: Point) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
 
@@ -193,7 +193,7 @@ export class Network {
       for (const o of straight) {
         if (o === main || o.priority >= main.priority) continue;
         const k = Math.max(1, Math.min(o.lanes, edge.lanes - 1)), all = (1 << edge.lanes) - 1;
-        const right = deflection(edge, o) < deflection(edge, main);
+        const right = rightOf(main, o);
         (edge.branchLanes ??= new Map()).set(o.id, right ? (1 << k) - 1 : all & ~((1 << (edge.lanes - k)) - 1));
       }
     }
@@ -327,6 +327,16 @@ export type Turn = 'left' | 'right' | 'straight';
 
 function deflection(a: Edge, b: Edge): number {
   return wrapPi(b.headingIn - a.headingOut);
+}
+
+function rightOf(main: Edge, o: Edge): boolean {
+  const [x, z] = pointAt(o, Math.min(o.length, JUNCTION.fork));
+  let best = Infinity, side = 0;
+  for (let s = 0; s <= Math.min(main.length, JUNCTION.fork * 3); s += JUNCTION.step * 4) {
+    const [mx, mz, h] = pointAt(main, s), d = Math.hypot(x - mx, z - mz);
+    if (d < best) { best = d; side = (x - mx) * Math.sin(h) + (z - mz) * Math.cos(h); }
+  }
+  return side > 0;
 }
 
 export function turnBetween(a: Edge, b: Edge): Turn {
