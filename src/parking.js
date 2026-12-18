@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { laneState } from './sim.js';
 import { Mesh3, rgb } from './city.js';
 import { Cars } from './cars.js';
-import { S, hooks, ready, $, esc, num, small, row, ramp, net, cars, scene, paintRoads } from './main.js';
+import { streets, S, hooks, ready, $, esc, num, small, row, ramp, net, cars, scene, paintRoads } from './main.js';
 
 export const load = f => fetch('data/' + f).then(r => { if (!r.ok) throw Error(f + ' ' + r.status); return r.json(); });
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const hash = i => { const t = Math.sin(i * 127.1 + 311.7) * 43758.5453; return t - Math.floor(t); };
+export const hash = i => { const t = Math.sin(i * 127.1 + 311.7) * 43758.5453; return t - Math.floor(t); };
 const data = await load('parking.json');
 await ready;
 
@@ -27,20 +27,22 @@ export const fullAt = (area, h) => {
 
 export const spots = [], byEdge = new Map();
 for (const [e, side, type, area, limit, at] of data) {
-  const E = net.edges[e], group = { e, side, type, area, limit, spots: [] };
-  for (const s of at) {
+  const E = net.edges[e], group = { e, side, type, area, limit, spots: [] }, curb = streets.curb[`${e},${side}`] || [];
+  for (const [n, s] of at.entries()) {
+    if (curb[n] === 0) continue;               // a crosswalk, a corner, or no room
     let v = 1;
     while (v < E.S.length - 1 && E.S[v] < s) v++;
     const a = E.P[v - 1], b = E.P[v], L = E.S[v] - E.S[v - 1] || 1, t = (s - E.S[v - 1]) / L;
-    const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, off = side * (E.w / 2 - 1.15);
+    const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, far = curb[n] > 0 ? curb[n] / 10 - 1.1 : E.w / 2 - 1.15, off = side * far;
     const oneWay = !(E.lf && E.lb), forward = oneWay ? !!E.lf : side > 0;
     const spot = {
-      i: spots.length, g: group, s, car: null, move: null, rank: hash(spots.length + 9),
-      x: a[0] + ux * L * t - uz * off, z: a[1] + uz * L * t + ux * off, y: E.y[v - 1] + (E.y[v] - E.y[v - 1]) * t + .43,
+      i: spots.length, g: group, s, far, car: null, move: null, rank: hash(spots.length + 9),
+      x: a[0] + ux * L * t - uz * off, z: a[1] + uz * L * t + ux * off, y: E.y[v - 1] + (E.y[v] - E.y[v - 1]) * t + .22,
       turn: Math.atan2(-uz, ux) + (forward ? 0 : Math.PI), nx: uz * side, nz: -ux * side, fx: forward ? ux : -ux, fz: forward ? uz : -uz,
     };
     spots.push(spot); group.spots.push(spot);
   }
+  if (!group.spots.length) continue;
   (byEdge.get(e) || byEdge.set(e, []).get(e)).push(group);
 }
 
@@ -64,7 +66,7 @@ const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3
 const gone = new THREE.Matrix4().makeScale(0, 0, 0), white = new THREE.Color('#fff');
 function place(p, k = 0) { // k: 0 parked at the curb, 1 out in the lane
   if (!p.car) { parked.setMatrixAt(p.i, gone); return; }
-  const E = net.edges[p.g.e], out = E.w / 2 - 1.15 - (E.lf && E.lb ? 1.55 : 0), dir = p.move?.dir || 1, steer = Math.sin(k * Math.PI) * dir * out;
+  const E = net.edges[p.g.e], out = p.far - (E.lf && E.lb ? 1.55 : 0), dir = p.move?.dir || 1, steer = Math.sin(k * Math.PI) * dir * out;
   Q.setFromAxisAngle(UP, k ? Math.atan2(-(p.fz * 5 + p.nz * steer), p.fx * 5 + p.nx * steer) : p.turn);
   V.set(p.x + p.nx * out * k + p.fx * 5 * k * dir, p.y, p.z + p.nz * out * k + p.fz * 5 * k * dir);
   Z.setScalar(1); M.compose(V, Q, Z); parked.setMatrixAt(p.i, M);
@@ -150,7 +152,8 @@ let slow = 0;
 
 export const tally = list => { let all = 0, full = 0; for (const g of list) { all += g.spots.length; for (const p of g.spots) if (p.car && p.move?.dir !== 1) full++; } return { all, full }; };
 const PARK = ['#3f9e86', '#8fb35a', '#d9b92f', '#dd7a2e', '#ab2038'].map(rgb), NOPARK = rgb('#a9aeb0');
-hooks.paintParking = colors => {
+hooks.paintParking = (colors, corners) => {
+  corners.forEach(r => { if (r) for (let k = r[0]; k < r[1]; k++) for (let j = 0; j < 3; j++) colors[k * 3 + j] = NOPARK[j] * 255; });
   net.edges.forEach((e, i) => {
     const g = byEdge.get(i), n = g && tally(g), c = n && !closed(i) ? ramp(PARK, (n.full / n.all - .4) / .58) : NOPARK;
     for (let k = e.r[0]; k < e.r[1]; k++) for (let j = 0; j < 3; j++) colors[k * 3 + j] = c[j] * 255;

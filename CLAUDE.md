@@ -18,11 +18,21 @@ The code lives in the private GitHub repo `thfremont09-oss/portland-3d-sim`. An 
 - `src/games.js`: the "Try a change" panel, Hearts of Pine game days, and the plain-words summary of what a change does
 - `src/parking.js`: street parking. Parked cars join and leave the moving traffic.
 - `src/planning.js`: height limits, allowed uses, planning issues and stand-in buildings
+- `src/fields.js` and `public/data/fields.json`: sports fields, courts, stands, outfield walls and light towers, made by `scripts/fields.py`. Outlines are from OpenStreetMap (credit required, it's on the About panel), markings were read by eye from the state's 2022 aerial photo, heights are from the laser scan. It also levels the hills under the big fields.
+- `src/streets.js` and `public/data/streets.json`: real pavement, sidewalks, crosswalks, lane lines, arrows, signal poles, flashers and stop signs, made by `scripts/streets.py`. It also says which corners have traffic lights and which have stop signs, and the moving cars obey it. In the Traffic and Parking views the colored streets from `net.json` are drawn over it.
+- `src/lots.js` and `public/data/lots.json`: parking lots, driveways and private lanes, made by `scripts/lots.py`. Outlines are the city's. Rows of spaces are found in the 2022 aerial photo (downloaded to `raw/photo/`). The parked cars are simulated.
+- `src/draw.js`: small drawing helpers shared by `fields.js`, `streets.js` and `lots.js`
+- `public/data/roofs.json`: measured heights and roof shapes, made by `scripts/roofs.py` from the 2020 USGS laser scan. It goes with `city.json` by building order, so rerun it after `export.py`.
+- `LANDMARKS` in `src/city.js`: buildings shaped by hand from scan measurements. So far the Portland Observatory.
 - `public/data/rules.json`: height limits and uses by zone, plus limits by city lot number, read off the Height Map (page 137 of the land use code, revised August 24, 2026). Kept by hand.
 - `public/data/issues.json`: planning issues that ship with the page, with sources. Kept by hand.
 - `src/city.js`: data files to meshes (hills, buildings, streets, shore)
 - `src/sim.js`: traffic assignment. The page and `scripts/calibrate.mjs` both import it, so changing it means recalibrating.
-- `src/cars.js`: moving cars that follow the model's routes
+- `src/cars.js`: moving cars. The engine in `sim/` drives them along the model's routes. This file hands it the corrected list of lights from `streets.json`.
+- `src/stops.js`: makes the engine's cars obey stop signs. The engine has no stop signs of its own, so each signed approach gets a hidden light that turns green once the car has stopped and had its turn. Nothing in `sim/` is changed for this.
+- `src/live.js`: the street card's lanes, crash or roadwork, and speed limit buttons
+- `src/vehicles.js`: models for the engine's vehicle kinds (car, box truck, bus), each the engine's length. The engine sends each vehicle's front, so `cars.js` draws the model half its length behind it.
+- `test/stops.test.mjs`: checks on GitHub that the engine runs the real lights and that drivers stop at every stop sign.
 - `src/rules.js`: zone and land-use groups, hourly traffic pattern
 - `docs/code-map.md`: Graphify map of the code from December 15, 2026. It may be out of date.
 
@@ -38,8 +48,12 @@ Units: metres in code, decimetres in the data files. x is east, y is up, z is so
     python3 -W ignore scripts/export.py
     node scripts/calibrate.mjs
     python3 scripts/parking.py
+    python3 scripts/roofs.py
+    python3 scripts/fields.py
+    python3 scripts/streets.py
+    python3 scripts/lots.py
 
-Downloads go in `raw/`, which is not committed. `fetch.py` needs network access to `gis.portlandmaine.gov`, `arcgisserver.maine.gov`, `services1.arcgis.com` and `elevation.nationalmap.gov`. `build.py` depends on the exact terrain box and size that `fetch.py` asks for.
+Downloads go in `raw/`, which is not committed. `fetch.py` needs network access to `gis.portlandmaine.gov`, `arcgisserver.maine.gov`, `services1.arcgis.com`, `gis.maine.gov`, `overpass-api.de` and `elevation.nationalmap.gov`. `build.py` depends on the exact terrain box and size that `fetch.py` asks for.
 
 ## Rules
 
@@ -61,11 +75,20 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 
 ## Known limits
 
-- Heights: ten are published. The rest are estimated from floor counts, homes per lot, assessed value or a typical height. The city's `SQFT` field is lot size, not floor area.
+- Heights: about 96% of buildings are measured by the 2020 laser scan (4,398 of 4,592). Its tile files go in `raw/lidar/` (USGS project ME_SouthCoastal_2020_A20, 16 tiles cover the area, 10 of them have our buildings). Buildings newer than 2020, or hidden by trees, keep an estimate.
+- `roofs.py` tries several ways to draw each roof (flat, pitched, detailed, stepped) on half the laser points, keeps the one that best predicts the other half, then redraws it with all of them. `detailed` is what gives houses their dormers, porches and ells. That tests the fit, not the scan. Independent check: the cathedral spire measures 209 ft against a published 204. Some published heights look wrong (One Monument Square: 110 published, about 144 scanned).
+- Elsewhere heights are estimated from floor counts, homes per lot, assessed value or a typical height. The city's `SQFT` field is lot size, not floor area.
 - The traffic model was tuned to the same counts it is compared with, so its R² of 0.97 shows fit, not predictive power. It is weakest on I-295 ramps.
 - It keeps the number of car trips fixed. Nobody switches to the bus, cancels a trip or travels at another time.
 - The hourly pattern is a typical city pattern, not measured in Portland.
-- Street parking is simulated, not live. Where people can park comes from the city's 2017-2018 sign survey. How full it gets is a typical pattern.
+- **`signals` in `net.json` is wrong.** It has 96 corners, but the city's list mixes in crosswalk, school and warning flashers. Only 61 have real traffic lights (`lights` in `streets.json`). The moving cars use the 61. `sim.js` and the tools in `sim/bench/` still use the 96, because fixing that means recalibrating and the traffic model is being worked on separately.
+- Stop signs are from the 2017-2018 sign survey, so corners changed since then may be wrong. Washington Ave at Fox and at Walnut have lights on OpenStreetMap and in the 2022 photo but not in the city's records, so their poles are placed by guess. Oxford & Preble is on the city's signal list but only has flashing warning lights and stop signs, so it is a stop. Signal timing is estimated from the model's traffic, not the city's real timing. Two of the 61 lights (nodes 386 on State St and 571 at W Commercial St and Fore River Pkwy) always show green, because the engine only runs lights where three or more streets lead in.
+- A few stop corners (Spring & Park, Clark & Danforth, Vaughan & West, Oxford & Preble) have a real flashing warning light hung over the road. It is not a traffic light. Red for drivers with a stop sign and yellow for the rest is a guess.
+- Pavement, sidewalks and paint cover 965 street segments. Highways, ramps, bridges and private roads are still drawn as plain ribbons.
+- Parking lots: 999 lots. In 604 of them, software found about 17,950 painted spaces in the 2022 photo. In 275 smaller lots with no visible lines, about 2,150 spaces are a guess and no lines are drawn. 120 have no spaces. Against the six lots on the peninsula with a published count, four matched closely (3 of 3, 4 of 4, 7 of 7, 13 of 15), one was over (36 for 25) and one was missed (0 of 4). Worn lines, shade and parked cars hide some rows. Garages are still plain buildings with no cars on top.
+- Moving cars stop where the engine puts the line, worked out from street widths, not at the painted stop line. At some wide corners a car's front reaches the crosswalk.
+- Trucks are off (`TRUCKS` in `cars.js`). In the engine as of December 18, 2026, a 7.1 m truck overlaps cars in the next lane on bends and narrow streets, for up to half a minute. The model is ready. Buses are drawn when the engine runs them; the page doesn't start METRO's timetable yet.
+- Street parking is simulated, not live. Where people can park comes from the city's 2017-2018 sign survey. Spaces on a crosswalk, at a corner or where a car can't fit are left out (7,650 left of 8,776). How full it gets is a typical pattern.
 - Game days: crowds and kickoff are sourced. The share of fans who drive (70%), people per car (2.5) and arrival timing are assumptions. Backups at lights are not modeled.
 - The West Commercial Street inset on the Height Map was not matched to lots. Setbacks and lot coverage are not in yet.
 - The stadium at Cassidy Point is a stand-in. Its size, height and spot are our guess.
