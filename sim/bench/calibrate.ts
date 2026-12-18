@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign, K_PEAK } from '../../src/sim.js';
+import { goreLanes } from '../src/gore';
 import { Sim, WAIT, type Trip } from '../src/engine';
 import { lightFor } from '../src/signal';
 import { summarize } from '../src/metrics';
@@ -26,6 +27,7 @@ function mulberry32(seed: number) {
 }
 
 const raw = JSON.parse(readFileSync('../public/data/net.json', 'utf8'));
+goreLanes(raw, buildGraph(raw));
 for (const e of raw.edges) {
   const P: Point[] = [];
   for (let i = 0; i < e.p.length; i += 2) P.push([e.p[i] / 10, e.p[i + 1] / 10]);
