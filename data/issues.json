@@ -1,0 +1,195 @@
+[
+ {
+  "id": "cassidy",
+  "title": "Hearts of Pine stadium at Cassidy Point",
+  "short": "Cassidy Point stadium",
+  "lot": "072  A003001",
+  "stage": "council",
+  "date": "2026-12-08",
+  "show": true,
+  "what": "Rezone about 13 acres of working waterfront so the Portland Hearts of Pine and Maine Wildness can build a soccer stadium with 8,000 to 10,000 seats. The club hopes to open it by 2029.",
+  "steps": [
+   [
+    "2026-11-10",
+    "The club presented the plan to the Planning Board."
+   ],
+   [
+    "2026-12-08",
+    "The board voted 4 to 3 against recommending the rezoning. In a separate vote it backed allowing stadiums in B-5 zones."
+   ]
+  ],
+  "next": "The City Council makes the final decision and can overrule the board. A vote is expected in early 2027.",
+  "pro": [
+   "The club says it is the only site it has found that is available and workable.",
+   "Supporters expect more business for shops, restaurants and hotels.",
+   "Fans want a home on the peninsula."
+  ],
+  "con": [
+   "Maine has very little working waterfront left, and this would use some of it.",
+   "Three board members said it conflicts with the city's comprehensive plan.",
+   "The site could still be used for marine work."
+  ],
+  "links": [
+   [
+    "Bangor Daily News",
+    "https://www.bangordailynews.com/2026/12/09/portland/portland-government/portland-maine-hearts-of-pine-cassidy-point-planning-board-rezoning-vote/"
+   ],
+   [
+    "WMTW",
+    "https://www.wmtw.com/article/portland-planning-board-rejects-hearts-of-pine-stadium-proposal-at-cassidy-point/74645732"
+   ],
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/2026-12-08-planning-board/"
+   ]
+  ],
+  "shape": {
+   "kind": "stadium",
+   "x": -1222,
+   "z": 1864,
+   "turn": 2.67,
+   "note": "A stand-in, not the club's design. Its size, height and exact spot on the lot are our guess."
+  }
+ },
+ {
+  "id": "high87",
+  "title": "Rezoning 87 High Street for downtown use",
+  "short": "87 High Street",
+  "lot": "039  E009001",
+  "stage": "council",
+  "date": "2026-11-17",
+  "what": "Change the Robert Boyd House lot from a home zone (RN-4) to the downtown zone (B-3), with its own height limit.",
+  "steps": [
+   [
+    "2026-11-17",
+    "The Planning Board recommended it, 4 to 0."
+   ]
+  ],
+  "next": "It goes to the City Council. We found no Council date as of December 16, 2026.",
+  "links": [
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/boards/planning-board/"
+   ]
+  ]
+ },
+ {
+  "id": "elm74",
+  "title": "Splitting 74 Elm Street into three lots",
+  "short": "74 Elm Street",
+  "lot": "033  G002001",
+  "stage": "yes",
+  "date": "2026-12-08",
+  "what": "Reveler Development asked to divide one downtown parcel into three.",
+  "steps": [
+   [
+    "2026-12-08",
+    "The Planning Board approved the subdivision."
+   ]
+  ],
+  "links": [
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/2026-12-08-planning-board/"
+   ]
+  ]
+ },
+ {
+  "id": "stlaw57",
+  "title": "Seven homes at 57 St. Lawrence Street",
+  "short": "57 St. Lawrence",
+  "lot": "016  E016001",
+  "stage": "yes",
+  "date": "2026-11-17",
+  "what": "A four-story building with seven homes on Munjoy Hill.",
+  "steps": [
+   [
+    "2026-11-17",
+    "The Planning Board approved it, 4 to 0."
+   ]
+  ],
+  "links": [
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/boards/planning-board/"
+   ]
+  ],
+  "shape": {
+   "kind": "block",
+   "ft": 45,
+   "note": "A plain block that fills the lot. The 45 ft height is our guess from four stories."
+  }
+ },
+ {
+  "id": "cong76",
+  "title": "Arts center at 76 Congress Street",
+  "short": "76 Congress Street",
+  "lot": "003  L001001",
+  "stage": "yes",
+  "date": "2026-11-16",
+  "what": "Changed the site's zoning agreement to allow one 424-seat auditorium at the St. Lawrence.",
+  "steps": [
+   [
+    "2026-10-27",
+    "The Planning Board recommended it."
+   ],
+   [
+    "2026-11-16",
+    "The City Council approved it, 8 to 0."
+   ]
+  ],
+  "links": [
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/2026-11-16-city-council/"
+   ]
+  ]
+ },
+ {
+  "id": "winter101",
+  "title": "Site plan for 101 and 105 Winter Street",
+  "short": "101 Winter Street",
+  "lot": "045  C014001",
+  "stage": "yes",
+  "date": "2026-11-10",
+  "what": "A site plan with waivers for how the driveways and curb are laid out.",
+  "steps": [
+   [
+    "2026-11-10",
+    "The Planning Board approved it with conditions."
+   ]
+  ],
+  "links": [
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/boards/planning-board/"
+   ]
+  ]
+ },
+ {
+  "id": "stlaw43",
+  "title": "Seven homes at 43 St. Lawrence Street",
+  "short": "43 St. Lawrence",
+  "lot": "016  F012001",
+  "stage": "yes",
+  "date": "2026-10-27",
+  "what": "A four-story building with seven homes and seven parking spaces on a vacant lot.",
+  "steps": [
+   [
+    "2026-10-27",
+    "The Planning Board approved it with conditions."
+   ]
+  ],
+  "links": [
+   [
+    "Publick (AI-written meeting summaries)",
+    "https://portland-me.publick.org/meetings/boards/planning-board/"
+   ]
+  ],
+  "shape": {
+   "kind": "block",
+   "ft": 45,
+   "note": "A plain block that fills the lot. The 45 ft height is our guess from four stories."
+  }
+ }
+]
