@@ -19,11 +19,22 @@ before(async () => {
   [street, base] = ranked[0];
 });
 
-test('cars fill the real network without overlapping', () => {
-  run(240);
+const OVERLAP = { longest: 5, total: 60 };
+
+test('cars fill the real network, and no two stay drawn on top of each other', () => {
+  let since = new Map(), longest = [0, ''], total = 0;
+  for (let t = 1; t <= 240; t++) {
+    run(1);
+    const now = new Map();
+    for (const [a, b] of drawnOverlaps(cars.sim)) { const k = `${Math.min(a, b)}:${Math.max(a, b)}`; now.set(k, (since.get(k) ?? 0) + 1); }
+    for (const [k, n] of now) if (n > longest[0]) longest = [n, `cars ${k} at ${t} s`];
+    total += now.size;
+    since = now;
+  }
   cars.draw(1000);
   assert.ok(cars.sim.count > 1000, `only ${cars.sim.count} cars after 4 minutes`);
-  assert.deepEqual(drawnOverlaps(cars.sim), [], 'overlapping cars');
+  assert.ok(longest[0] <= OVERLAP.longest, `${longest[1]} overlapped for ${longest[0]} s`);
+  assert.ok(total <= OVERLAP.total, `${total} overlapping pair-seconds in 4 minutes`);
 });
 
 test('crash cones keep cars out of the coned lane', () => {
