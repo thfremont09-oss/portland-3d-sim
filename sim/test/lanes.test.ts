@@ -110,3 +110,30 @@ describe('lane use where a ramp leaves the freeway', () => {
     expect(allowedLanes(net.edge(1), net.edge(3))).toBe(1);
   });
 });
+
+describe('lane use where a road gains a lane from a side road', () => {
+  const join = (z: number) => new Network({
+    version: '0.10',
+    nodes: [{ id: 1, x: -400, z: 0 }, { id: 2, x: 0, z: 0 }, { id: 3, x: 300, z: 0 }, { id: 4, x: -400, z }],
+    edges: [
+      { id: 1, base: 1, from: 1, to: 2, points: [[-400, 0], [0, 0]], lanes: 2, speed: 11, oneway: true, priority: 3, width: 8.8 },
+      { id: 2, base: 2, from: 2, to: 3, points: [[0, 0], [300, 0]], lanes: 3, speed: 11, oneway: true, priority: 3, width: 12 },
+      { id: 3, base: 3, from: 4, to: 2, points: [[-400, z], [0, 0]], lanes: 1, speed: 11, oneway: true, priority: 2, width: 5 },
+    ],
+    signals: [],
+  });
+  const lanes = (net: Network, from: number) => Array.from({ length: net.edge(from).lanes }, (_, l) => net.connector(net.edge(from), l, net.edge(2)).connector!.dstLane);
+
+  it('gives a side road joining from the right the new right lane', () => {
+    const net = join(60);
+    expect(lanes(net, 3)).toEqual([0]);
+    expect(lanes(net, 1)).toEqual([1, 2]);
+  });
+
+  it('gives a side road joining from the left the new left lane', () => {
+    const net = join(-60);
+    expect(lanes(net, 3)).toEqual([2]);
+    expect(lanes(net, 1)).toEqual([0, 1]);
+  });
+});
+

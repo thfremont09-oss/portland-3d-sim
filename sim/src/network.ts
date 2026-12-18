@@ -161,6 +161,7 @@ export class Network {
   readonly junctions = new Map<number, Edge[]>();
   private connectors = new Map<string, Edge>();
   private foes = new Map<string, Foe | null>();
+  private added = new Map<number, Map<number, number> | null>();
   private nextId = JUNCTION.firstId;
 
   constructor(readonly spec: NetworkSpec) {
@@ -221,6 +222,21 @@ export class Network {
     return e;
   }
 
+  private addedLanes(to: Edge): Map<number, number> | null {
+    if (this.added.has(to.id)) return this.added.get(to.id)!;
+    const feeds = (this.into.get(to.from) ?? []).filter((e) => !e.connector && e.base !== to.base && !e.mergeInto && turnBetween(e, to) === 'straight');
+    const lanes = feeds.map((e) => { let n = 0; for (let m = allowedLanes(e, to); m; m &= m - 1) n++; return n; });
+    let first: Map<number, number> | null = null;
+    if (feeds.length > 1 && lanes.reduce((a, b) => a + b, 0) <= to.lanes) {
+      const [tx, tz, h] = pointAt(to, 0), side = (e: Edge) => { const [x, z] = pointAt(e, e.length); return (x - tx) * Math.sin(h) + (z - tz) * Math.cos(h); };
+      first = new Map();
+      let next = 0;
+      for (const i of feeds.map((_, i) => i).sort((a, b) => side(feeds[b]!) - side(feeds[a]!))) { first.set(feeds[i]!.id, next); next += lanes[i]!; }
+    }
+    this.added.set(to.id, first);
+    return first;
+  }
+
   connector(from: Edge, lane: number, to: Edge): Edge {
     const key = `${from.id}:${lane}:${to.id}`;
     const hit = this.connectors.get(key);
@@ -234,7 +250,7 @@ export class Network {
     const shift = Math.max(lo, Math.min(hi, Math.round((laneOffset(to, 0) - laneOffset(from, legal[0] ?? 0)) / to.laneWidth)));
     const dstLane = r < 0 ? (turn === 'left' ? m - 1 : 0)
       : turn === 'left' ? Math.min(m - 1, Math.max(0, m - legal.length + r))
-      : turn === 'straight' ? Math.min(m - 1, Math.max(0, r + shift))
+      : turn === 'straight' ? Math.min(m - 1, Math.max(0, r + (this.addedLanes(to)?.get(from.id) ?? shift)))
       : Math.min(r, m - 1);
     const [x0, z0] = lanePoint(from, from.length, laneOffset(from, lane));
     const [x3, z3] = lanePoint(to, 0, laneOffset(to, dstLane));
