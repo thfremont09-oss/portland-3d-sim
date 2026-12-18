@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Sim } from '../src/engine';
+import { LANES, Sim } from '../src/engine';
 import { Network } from '../src/network';
 import { cross, drawnOverlaps, IN, OUT } from './fixtures';
 
@@ -64,5 +64,26 @@ describe('cars never overlap', () => {
     for (let l = 0; l < 2; l++) s.place(10 + l, [3, 1], 0, into.length - 1, 0, l);
     for (let k = 0; k < 4; k++) s.place(20 + k, [4], 0, 1 + k * 6, 0, 0);
     expect(drawnOverlaps(s)).toEqual([]);
+  });
+
+  it('when the car ahead starts moving over just past a junction', () => {
+    const s = new Sim(new Network({
+      version: '0.10',
+      nodes: [{ id: 1, x: -300, z: 0 }, { id: 2, x: 0, z: 0 }, { id: 3, x: 50, z: 0 }, { id: 4, x: 350, z: 0 }, { id: 5, x: 50, z: 300 }],
+      edges: [
+        { id: 1, base: 1, from: 1, to: 2, points: [[-300, 0], [0, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 7 },
+        { id: 2, base: 2, from: 2, to: 3, points: [[0, 0], [50, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 7 },
+        { id: 3, base: 3, from: 3, to: 4, points: [[50, 0], [350, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 7 },
+        { id: 4, base: 4, from: 3, to: 5, points: [[50, 0], [50, 300]], lanes: 1, speed: 13, oneway: true, priority: 3, width: 4 },
+      ],
+      signals: [],
+    }));
+    s.block(2, 0, 11, 20);
+    s.place(1, [2, 4], 0, 5, 0.5, 0);
+    Object.assign(s.byId.get(1)!, { from: 1, change: LANES.duration });
+    s.place(2, [1, 2, 4], 0, s.net.edge(1).length - 10, 12, 1);
+    let worst = 0;
+    for (let i = 0; i < 100; i++) { s.step(); worst = Math.max(worst, drawnOverlaps(s).length); }
+    expect(worst).toBe(0);
   });
 });
