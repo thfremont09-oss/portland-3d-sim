@@ -5,7 +5,7 @@ import { decodePopulation } from '../sim/src/population.ts';
 import { walkNet } from '../sim/src/walk.ts';
 
 const SHIRTS = ['#2f4f73', '#8d2f2b', '#4f6a58', '#c5cacc', '#33393d', '#b9a37c', '#6b4f7a', '#d9893a', '#e9ebea', '#1f2427'].map(c => new THREE.Color(c));
-const MAX = 4000, JUMP = 60, SIDEWALK = .5;
+const MAX = 6000, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
 
 export class Walkers {
@@ -13,13 +13,13 @@ export class Walkers {
     this.T = T; this.active = []; this.walks = []; this.next = 0; this.at = undefined;
     const body = new THREE.CapsuleGeometry(.22, 1.15, 3, 8).translate(0, .8, 0);
     this.mesh = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ roughness: .8 }), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0; scene.add(this.mesh);
-    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
+    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.size = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
   async plan(net, cars) {
     const [population, places] = await Promise.all(['population', 'places'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
     this.w = walkNet(net.nodes.map(([x, z]) => [x / 10, z / 10]), net.edges, [...(cars.plans?.keys() ?? [])]);
-    const plans = dailyPlans(decodePopulation(population, net.zones), places, cars.sim.net, this.w, net.zones.slice(0, net.gates));
-    this.walks = plans.walks.map((x, k) => ({ ...x, depart: wrap(x.depart), shirt: SHIRTS[k % SHIRTS.length], start: this.startOf(x.links) })).sort((a, b) => a.depart - b.depart);
+    const plans = dailyPlans(decodePopulation(population, net.zones), places, cars.sim.net, this.w, net.zones.slice(0, net.gates), 7, (cars.transit?.where ?? []).filter(([x]) => Number.isFinite(x)));
+    this.walks = plans.walks.map((x, k) => ({ ...x, depart: wrap(x.depart), shirt: SHIRTS[k % SHIRTS.length], lane: ((k * .618034) % 1 - .5) * 1.4, start: this.startOf(x.links) })).sort((a, b) => a.depart - b.depart);
     this.at = undefined;
   }
   startOf(links) {
@@ -66,17 +66,17 @@ export class Walkers {
     let s = p.s;
     for (let k = 1; k < P.length; k++) {
       const a = P[k - 1], b = P[k], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (s <= d || k === P.length - 1) { const u = d ? Math.min(1, s / d) : 0; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, Math.atan2(b[1] - a[1], b[0] - a[0]), l.kind === 'crossing']; }
+      if (s <= d || k === P.length - 1) { const u = d ? Math.min(1, s / d) : 0, o = d ? p.walk.lane / d : 0; return [a[0] + (b[0] - a[0]) * u - (b[1] - a[1]) * o, a[1] + (b[1] - a[1]) * u + (b[0] - a[0]) * o, Math.atan2(b[1] - a[1], b[0] - a[0]), l.kind === 'crossing']; }
       s -= d;
     }
   }
   draw(dist, mode, hidden) {
-    const { mesh, m, q, v, one, up, T } = this;
-    if (hidden || dist > 1500 || !/model/.test(mode)) { mesh.count = 0; return; }
-    let n = 0;
+    const { mesh, m, q, v, size, up, T } = this;
+    if (hidden || dist > SEEN || !/model/.test(mode)) { mesh.count = 0; return; }
+    let n = 0; size.setScalar(Math.min(2.6, Math.max(1, dist / 220)));
     for (const p of this.active) {
       if (n >= MAX) break; const at = this.spot(p); if (!at) continue; const [x, z, h, road] = at;
-      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); m.compose(v, q, one); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.walk.shirt); n++;
+      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.walk.shirt); n++;
     }
     mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }

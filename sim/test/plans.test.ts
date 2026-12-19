@@ -72,6 +72,27 @@ describe('daily plans', () => {
     }
   });
 
+  it('walks a driver from where they park to work and back', () => {
+    PLANS.extra = 0;
+    const { cars, walks } = dailyPlans([people[0]!], { ...file, schools: [] }, net, walk, []);
+    const [inbound, outbound] = walks, work = net.spec.nodes.find((n) => n.id === 7)!;
+    expect(walks).toHaveLength(2);
+    expect(inbound!.depart).toBeCloseTo(7.5 * 3600 + timeOf(cars[0]!.route));
+    expect(outbound!.depart + outbound!.length / PLANS.walkSpeed).toBeCloseTo(17 * 3600);
+    const start = walk.points[walk.links[inbound!.links[0]!]!.from]!, end = walk.points[walk.links[outbound!.links.at(-1)!]!.to]!;
+    for (const p of [start, end]) expect(Math.hypot(p[0] - work.x, p[1] - work.z)).toBeLessThanOrEqual(PLANS.parkWalk[1]! + 50);
+  });
+
+  it('walks a bus rider between the nearest stop and home and work', () => {
+    PLANS.extra = 0;
+    const rider: Person = { home: 1, work: 7, am: 7.5 * 3600, pm: 17 * 3600, mode: 'transit' };
+    const none = dailyPlans([rider], { ...file, schools: [] }, net, walk, []).walks;
+    const walks = dailyPlans([rider], { ...file, schools: [] }, net, walk, [], 7, [[100, 0], [300, 200]]).walks;
+    expect(none).toHaveLength(0);
+    expect(walks).toHaveLength(4);
+    expect(walks.every((w) => w.purpose === 'commute' && connected(walk, w.links))).toBe(true);
+  });
+
   it('stops on the way home: a driver drives to the shop, then home', () => {
     Object.assign(PLANS, { extra: 1, midday: 0, errandKinds: ['grocery'] });
     const cars = dailyPlans([people[0]!], { ...file, schools: [] }, net, walk, []).cars;
