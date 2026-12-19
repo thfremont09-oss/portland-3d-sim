@@ -71,7 +71,7 @@ export class Transit {
   private days = new Map<ServiceDay, Run[]>();
   private live = new Map<number, Bus>();
   private chained?: Sim['onStop'];
-  private where: Point[];
+  readonly where: Point[];
   private people: Person[];
   private gates: number[];
 

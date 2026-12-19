@@ -18,9 +18,10 @@ export const PLANS = {
   lunch: [41400, 48600], lunchStay: [1800, 3600], errandStay: [600, 1800], shopHours: [32400, 72000],
   byCar: 0.33, byFoot: 0.17, schoolWalk: 1600, early: [300, 1200], late: [0, 900], dropOff: [30, 90],
   lunchKinds: ['food', 'cafe'], errandKinds: ['grocery', 'shop', 'food', 'cafe', 'drink'],
+  parkWalk: [60, 400], parkSpots: 6,
 };
 
-export function dailyPlans(people: Person[], file: PlacesFile, net: Network, walk: WalkNet, gates: Iterable<number>, seed = 7): Plans {
+export function dailyPlans(people: Person[], file: PlacesFile, net: Network, walk: WalkNet, gates: Iterable<number>, seed = 7, stops: Point[] = []): Plans {
   let s = seed >>> 0;
   const rand = () => {
     s = (s + 0x6d2b79f5) | 0;
@@ -42,16 +43,23 @@ export function dailyPlans(people: Person[], file: PlacesFile, net: Network, wal
   const cars: PlannedCar[] = [], walks: WalkLeg[] = [];
   let unrouted = 0;
 
+  const trip = (from: number, to: number) => {
+    const route = from === to ? undefined : router.path(end(from, true), end(to, false));
+    return route?.length ? { route, time: route.reduce((t, id) => t + router.cost(net.edge(id)), 0) } : undefined;
+  };
   const drive = (from: number, to: number, depart: number, purpose: Purpose, place?: number, dwell = 0, arrive = false): number | undefined => {
     if (from === to) return undefined;
-    const route = router.path(end(from, true), end(to, false));
-    if (!route?.length) { unrouted++; return undefined; }
-    const last = net.edge(route.at(-1)!), time = route.reduce((t, id) => t + router.cost(net.edge(id)), 0);
+    const found = trip(from, to);
+    if (!found) { unrouted++; return undefined; }
+    const { route, time } = found, last = net.edge(route.at(-1)!);
     cars.push({ kind: 'car', route, depart: arrive ? depart - time : depart, purpose, ...(place === undefined ? {} : { place }), ...(dwell ? { stops: [{ edge: last.id, s: last.length / 2, dwell }] } : {}) });
     return arrive ? dwell : time + dwell;
   };
+  const paths = new Map<string, number[] | undefined>();
   const stroll = (from: number, to: number, depart: number, purpose: Purpose, place?: number, arrive = false): number | undefined => {
-    const links = from === to ? undefined : walkPath(walk, from, to);
+    const key = `${from}>${to}`;
+    if (!paths.has(key)) paths.set(key, from === to ? undefined : walkPath(walk, from, to));
+    const links = paths.get(key);
     if (!links?.length) return undefined;
     const length = links.reduce((m, id) => m + walk.links[id]!.length, 0), time = length / PLANS.walkSpeed;
     walks.push({ depart: arrive ? depart - time : depart, links, length, purpose, ...(place === undefined ? {} : { place }) });
@@ -73,6 +81,23 @@ export function dailyPlans(people: Person[], file: PlacesFile, net: Network, wal
     return list.find((x) => (r -= x.w) < 0)?.place;
   };
 
+  const lots = new Map<number, number[]>();
+  const lot = (node: number): number | undefined => {
+    let list = lots.get(node);
+    if (!list) {
+      const here = at.get(node)!, [lo, hi] = PLANS.parkWalk as [number, number];
+      const ring = walk.points.flatMap((q, i) => (dist(here, q) >= lo && dist(here, q) <= hi ? [i] : []));
+      list = ring.length ? Array.from({ length: PLANS.parkSpots }, () => ring[Math.floor(rand() * ring.length)]!) : [];
+      lots.set(node, list);
+    }
+    return list.length ? list[Math.floor(rand() * list.length)] : undefined;
+  };
+  const stopAt = new Map<number, number | undefined>();
+  const stop = (node: number) => {
+    if (!stopAt.has(node)) stopAt.set(node, stops.length ? nearest(stops[nearest(at.get(node)!, stops)]!, walk.points) : undefined);
+    return stopAt.get(node);
+  };
+
   const pMidday = (PLANS.extra * PLANS.midday) / 2, pErrand = PLANS.extra * (1 - PLANS.midday);
   for (const p of people) {
     if (p.mode === 'home') continue;
@@ -86,17 +111,35 @@ export function dailyPlans(people: Person[], file: PlacesFile, net: Network, wal
     }
     const open = p.pm >= PLANS.shopHours[0]! && p.pm < PLANS.shopHours[1]!;
     const errand = atWork && open && rand() < pErrand && (p.mode === 'drive' || (p.mode === 'walk' && atHome)) ? pick(p.work, PLANS.errandKinds) : undefined;
-    const stop = errand === undefined ? undefined : spots[errand]!;
+    const shop = errand === undefined ? undefined : spots[errand]!;
+    if (p.mode === 'drive' || p.mode === 'passenger') {
+      const go = p.mode === 'drive' ? drive(p.home, p.work, p.am, 'commute') : trip(p.home, p.work)?.time;
+      const parked = atWork ? lot(p.work) : undefined;
+      if (parked !== undefined) {
+        if (go !== undefined) stroll(parked, pointOf(p.work), p.am + go, 'commute');
+        stroll(pointOf(p.work), parked, p.pm, 'commute', undefined, true);
+      }
+    }
+    if (p.mode === 'transit') {
+      const ride = trip(p.home, p.work)?.time, home = atHome ? stop(p.home) : undefined, work = atWork ? stop(p.work) : undefined;
+      if (home !== undefined) {
+        stroll(pointOf(p.home), home, p.am, 'commute');
+        if (ride !== undefined) stroll(home, pointOf(p.home), p.pm + ride, 'commute');
+      }
+      if (work !== undefined) {
+        if (ride !== undefined) stroll(work, pointOf(p.work), p.am + ride, 'commute');
+        stroll(pointOf(p.work), work, p.pm, 'commute');
+      }
+    }
     if (p.mode === 'drive') {
-      drive(p.home, p.work, p.am, 'commute');
-      const there = stop && drive(p.work, stop.node, p.pm, 'errand', errand);
-      if (!stop || there === undefined) drive(p.work, p.home, p.pm, 'commute');
-      else drive(stop.node, p.home, p.pm + there + between(PLANS.errandStay), 'errand', errand);
+      const there = shop && drive(p.work, shop.node, p.pm, 'errand', errand);
+      if (!shop || there === undefined) drive(p.work, p.home, p.pm, 'commute');
+      else drive(shop.node, p.home, p.pm + there + between(PLANS.errandStay), 'errand', errand);
     } else if (p.mode === 'walk' && atWork && atHome) {
       stroll(pointOf(p.home), pointOf(p.work), p.am, 'commute');
-      const there = stop && stroll(pointOf(p.work), stop.point, p.pm, 'errand', errand);
-      if (!stop || there === undefined) stroll(pointOf(p.work), pointOf(p.home), p.pm, 'commute');
-      else stroll(stop.point, pointOf(p.home), p.pm + there + between(PLANS.errandStay), 'errand', errand);
+      const there = shop && stroll(pointOf(p.work), shop.point, p.pm, 'errand', errand);
+      if (!shop || there === undefined) stroll(pointOf(p.work), pointOf(p.home), p.pm, 'commute');
+      else stroll(shop.point, pointOf(p.home), p.pm + there + between(PLANS.errandStay), 'errand', errand);
     }
   }
 
