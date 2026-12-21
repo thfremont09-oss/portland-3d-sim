@@ -5,13 +5,12 @@ import { linkTime } from './sim.js';
 import { Sim, FRAME_STRIDE, MARK_STRIDE, KINDS, DAY } from '../sim/src/engine.ts';
 import { Transit, busLanes } from '../sim/src/transit.ts';
 import { Gates } from './bridge.js';
-import { carGeo, truckGeo, busGeo } from './vehicles.js';
+import { bodyGeo, BODY, truckGeo, busGeo, newCar, vehicleMaterial } from './vehicles.js';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
 import { toSpec, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
 import { StopSigns } from './stops.js';
 
-const PAINT = ['#e9ebea', '#c5cacc', '#8b9296', '#33393d', '#1f2427', '#8d2f2b', '#2f4f73', '#4f6a58', '#b9a37c', '#f4f2ea'];
 const DT = .2;
 const TRUCKS = 0;                                 // share of page-placed vehicles that are box trucks. Off until the engine keeps long vehicles out of the next lane on bends and narrow streets.
 const KIND = ['car', 'bus', 'truck'];             // the engine's kind codes
@@ -22,8 +21,8 @@ const CRASH = { length: 36, min: 40, edge: 15, cones: 800 };
 export class Cars {
   constructor(scene, net, max) {
     this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 }; this.gates = new Gates(scene);
-    const fleet = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.material(), n); m.frustumCulled = false; m.castShadow = true; m.count = 0; scene.add(m); return m; };
-    this.mesh = fleet(carGeo(), max); this.trucks = fleet(truckGeo(), Math.max(50, Math.ceil(max * TRUCKS * 2))); this.buses = fleet(busGeo(), 200);
+    const fleet = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.material(), n); m.frustumCulled = false; m.castShadow = true; m.count = 0; m.stop = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); geo.setAttribute('stop', m.stop); scene.add(m); return m; };
+    this.bodies = bodyGeo(true).map(g => fleet(g, max)); this.mesh = this.bodies[0]; this.trucks = fleet(truckGeo(), Math.max(50, Math.ceil(max * TRUCKS * 2))); this.buses = fleet(busGeo(), 200); this.pose = new Map(); this.ground = null;
     this.live = { blocks: [], limits: new Map() };
     const cone = new THREE.ConeGeometry(.24, .72, 10).translate(0, .36, 0);
     this.cones = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .6, emissive: '#5a1400' }), CRASH.cones); this.cones.frustumCulled = false; this.cones.castShadow = true; this.cones.count = 0; scene.add(this.cones);
@@ -32,18 +31,14 @@ export class Cars {
   // Which corners have lights and which have stop signs. The traffic model in sim.js keeps its own list.
   rules({ lights, stopArcs }) { this.lights = lights; this.stopAt = new Map(stopArcs); }
   get clock() { return this.sim?.t ?? 0; }
-  static paint() { return new THREE.Color(PAINT[Math.random() ** 1.3 * PAINT.length | 0]); }
+  static paint() { return newCar(); }
   static truckPaint() { return new THREE.Color(['#f4f2ea', '#f4f2ea', '#e9ebea', '#c5cacc', '#8d2f2b', '#2f4f73'][Math.random() * 6 | 0]); }
-  material() {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .1 }), n = this.night;
-    m.onBeforeCompile = s => { s.uniforms.uN = n; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow; varying float vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=glow;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vG; uniform float uN;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif(vG>.5) totalEmissiveRadiance += (vG>1.5 ? vec3(1.6,.06,.04) : vec3(2.4,2.0,1.35))*(.12+uN);'); };
-    return m;
-  }
+  material() { return vehicleMaterial(this.night); }
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
     this.g = g; this.res = res; this.flows = [g, zones, od, res];
     let spec = toSpec(g, { ...this.net, signals: this.lights ?? this.net.signals }, this.both, res.v); if (this.timetable) spec = busLanes(spec, this.timetable.stats.wrongWayEdges ?? []);
-    const old = this.sim; this.sim = new Sim(new Network(spec), DT);
+    const old = this.sim; this.sim = new Sim(new Network(spec), DT); this.was = this.is = null;
     this.transit = this.timetable && new Transit(this.timetable, this.sim.net, { gates: this.net.zones.slice(0, this.net.gates) });
     this.plans = new Map(); for (const e of this.sim.net.edges.values()) if (e.signal) this.plans.set(e.to, e.signal);
     this.signs = new StopSigns(this.sim, this.stopAt ?? new Map());
@@ -115,25 +110,53 @@ export class Cars {
   }
   step(dt) {
     const sim = this.sim; if (!sim) return; this.due += Math.min(dt, .1);
-    while (this.due >= DT) { this.signs.step(DT); sim.step(); this.due -= DT; }
+    while (this.due >= DT) { if (this.due < DT * 2) this.was = this.snap(); this.signs.step(DT); sim.step(); this.due -= DT; this.is = null; }
     for (const f of sim.finished) this.info.delete(f.id); sim.finished.length = 0;
     for (const c of sim.byId.values()) if (c.stuck > 75 && c.kind !== 'bus') this.drop(c.id);
     for (let i = 0; i < 12 && sim.count < this.want; i++) this.spawn(i > 8);
   }
-  draw(zoom) {                                  // the engine sends each vehicle's front; the model is drawn half its length behind it, at real size at every zoom
-    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = 1, f = sim.frame(this.due), kinds = sim.kinds(), meshes = [this.mesh, this.buses, this.trucks], used = [0, 0, 0];
+  snap() {                                      // where every car is right now, with its speed and which row each car is in
+    const { sim } = this, f = sim.frame(0), row = new Map(), N = f.length / FRAME_STRIDE, v = new Float32Array(N), road = new Float32Array(N), rise = new Float32Array(N);
+    for (let o = 0, n = 0; o < f.length; o += FRAME_STRIDE, n++) { const c = sim.byId.get(f[o]); row.set(f[o], o); v[n] = c.v; this.deck(c.route[c.idx], c.s, n, road, rise); }
+    return { f, row, v, road, rise, kinds: sim.kinds(), t: sim.t };
+  }
+  deck(edge, s, n, road, rise) {                // height and slope of the street under a car. Inside a junction, slide from one street's height to the next one's.
+    const at = (e, along) => { const b = this.net.edges[e.base], S = Math.min(b.L, Math.max(0, e.reversed ? e.fullLength - e.trimStart - along : e.trimStart + along)); return this.height(b, S) + (b.hwy ? .46 : .37); };
+    if (edge.connector) { const { from, to } = edge.connector, a = at(from, from.length), b = at(to, 0), t = Math.min(1, s / (edge.length || 1)); road[n] = a + (b - a) * t; rise[n] = (b - a) / Math.max(4, edge.length); return; }
+    const s0 = Math.max(0, s - 3), s1 = Math.min(edge.length, s + 3); road[n] = at(edge, s); rise[n] = (at(edge, s1) - at(edge, s0)) / Math.max(.5, s1 - s0);
+  }
+  // The engine moves cars five times a second. Each car is drawn gliding from its last spot to its newest one, a fifth of a second behind.
+  // Guessing ahead instead made cars freeze at the end of a block and then jump into the junction.
+  // The engine sends each vehicle's front; the model is drawn half its length behind it, at real size at every zoom.
+  draw(zoom) {
+    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = 1, now = this.is ??= this.snap(), was = this.was, u = was && Math.abs(now.t - was.t - DT) < .01 ? Math.min(1, this.due / DT) : 1, f = now.f, w = was?.f, kinds = now.kinds, meshes = [...this.bodies, this.buses, this.trucks], used = new Array(meshes.length).fill(0), nb = this.bodies.length;
+    const clock = now.t + this.due, dt = Math.min(1, Math.max(0, clock - (this.drawnAt ?? clock))), soft = 1 - Math.exp(-dt * 9), softer = 1 - Math.exp(-dt * 6); this.drawnAt = clock; const e = this.e ??= new THREE.Euler(0, 0, 0, 'YXZ');
+    if (this.pose.size > f.length / FRAME_STRIDE * 2 + 200) for (const id of this.pose.keys()) if (!now.row.has(id)) this.pose.delete(id);
     for (const x of meshes) x.material = this.mesh.material;
-    for (let o = 0; o < f.length; o += FRAME_STRIDE) {
-      const kc = kinds[o / FRAME_STRIDE], it = this.info.get(f[o]); if (!it && kc !== 1) continue;
-      const mesh = meshes[kc] || this.mesh, i = used[kc] ?? 0; if (i >= mesh.instanceMatrix.count) continue;
-      const h = f[o + 3], back = KINDS[KIND[kc] || 'car'].length / 2;
-      v.set(f[o + 1] - Math.cos(h) * back, this.height(net.edges[f[o + 4]], f[o + 5]) + .24, f[o + 2] + Math.sin(h) * back); q.setFromAxisAngle(up, h); s.set(k, k, k); m.compose(v, q, s); mesh.setMatrixAt(i, m); mesh.setColorAt(i, it?.color || BUS_PAINT); used[kc] = i + 1;
+    for (let o = 0, n = 0; o < f.length; o += FRAME_STRIDE, n++) {
+      const kc = kinds[n], id = f[o], it = this.info.get(id); if (!it && kc !== 1) continue;
+      const j = kc === 1 ? nb : kc === 2 ? nb + 1 : it.color?.body ?? 1, mesh = meshes[j], i = used[j]; if (i >= mesh.instanceMatrix.count) continue;
+      let x = f[o + 1], z = f[o + 2], h = f[o + 3], road = now.road[n]; const p = u < 1 ? was.row.get(id) : undefined;
+      if (p !== undefined && Math.hypot(w[p + 1] - x, w[p + 2] - z) < 12) { x = w[p + 1] + (x - w[p + 1]) * u; z = w[p + 2] + (z - w[p + 2]) * u; const r = was.road[p / FRAME_STRIDE]; road = r + (road - r) * u; h -= Math.atan2(Math.sin(h - w[p + 3]), Math.cos(h - w[p + 3])) * (1 - u); }
+      let a = this.pose.get(id); const fresh = !a; if (fresh) this.pose.set(id, a = { h, y: null, tilt: 0, v: now.v[n], stop: 0 });
+      a.h += Math.atan2(Math.sin(h - a.h), Math.cos(h - a.h)) * (fresh || dt === 0 ? 0 : soft); h = a.h;
+      const len = kc === 1 || kc === 2 ? KINDS[KIND[kc]].length : BODY[j].length, cx = Math.cos(h), cz = -Math.sin(h), [y, tilt] = this.lie(road, now.rise[n], net.edges[f[o + 4]].hwy, x, z, cx, cz, len);
+      if (a.y === null || Math.abs(y - a.y) > 4) { a.y = y; a.tilt = tilt; } else { a.y += (y - a.y) * softer; a.tilt += (tilt - a.tilt) * softer; }
+      if (dt > 0) { const slow = (a.v - now.v[n]) / DT; if (a.t !== now.t) { a.braking = now.v[n] < .4 || slow > .5; a.v = now.v[n]; a.t = now.t; } a.stop += ((a.braking ? 1 : 0) - a.stop) * soft; }
+      v.set(x - cx * len / 2, a.y, z - cz * len / 2); q.setFromEuler(e.set(0, h, a.tilt)); s.set(k, k, k); m.compose(v, q, s); mesh.setMatrixAt(i, m); mesh.setColorAt(i, it?.color || BUS_PAINT); mesh.stop.array[i] = a.stop; used[j] = i + 1;
     }
-    meshes.forEach((x, j) => { x.count = used[j]; x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; });
-    const mk = sim.work.size ? sim.marks() : null; let n = 0; s.set(k, k, k);
+    meshes.forEach((x, j) => { x.count = used[j]; x.instanceMatrix.needsUpdate = true; x.stop.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; });
+    let n = 0; s.set(k, k, k);
+    const mk = sim.work.size ? sim.marks() : null;
     if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .24, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }
     if (n || this.cones.count) { this.cones.count = n; this.cones.instanceMatrix.needsUpdate = true; }
     this.gates.update(this);
+  }
+  // Height of the road under the middle of a car and how much the car tips. On real pavement and in junctions it follows the ground; on bridges and highways, the street's own height.
+  lie(road, rise, hwy, x, z, cx, cz, len) {
+    const mx = x - cx * len / 2, mz = z - cz * len / 2, r = len * .3, tip = a => Math.max(-.2, Math.min(.2, a));
+    if (this.ground && !hwy && Math.abs(this.ground(mx, mz) - road) < 1.4) { const a = this.ground(mx + cx * r, mz + cz * r), b = this.ground(mx - cx * r, mz - cz * r); return [(a + b) / 2, tip(Math.atan2(a - b, r * 2))]; }
+    return [road, tip(Math.atan(rise))];
   }
   height(e, S) {
     let j = Math.min(e.P.length - 2, S / e.L * (e.P.length - 1) | 0); while (j > 0 && e.S[j] > S) j--; while (j < e.P.length - 2 && e.S[j + 1] < S) j++;

@@ -2,7 +2,8 @@
 // How full they are is a typical daily pattern, so every parked car here is simulated, not live.
 import * as THREE from 'three';
 import { laneState } from './sim.js';
-import { Mesh3, rgb } from './city.js';
+import { rgb } from './city.js';
+import { bodyGeo, farGeo, vehicleMaterial } from './vehicles.js';
 import { Cars } from './cars.js';
 import { streets, S, hooks, ready, $, esc, num, small, row, ramp, net, cars, scene, paintRoads } from './main.js';
 
@@ -37,7 +38,7 @@ for (const [e, side, type, area, limit, at] of data) {
     const oneWay = !(E.lf && E.lb), forward = oneWay ? !!E.lf : side > 0;
     const spot = {
       i: spots.length, g: group, s, far, car: null, move: null, rank: hash(spots.length + 9),
-      x: a[0] + ux * L * t - uz * off, z: a[1] + uz * L * t + ux * off, y: E.y[v - 1] + (E.y[v] - E.y[v - 1]) * t + .22,
+      x: a[0] + ux * L * t - uz * off, z: a[1] + uz * L * t + ux * off, y: E.y[v - 1] + (E.y[v] - E.y[v - 1]) * t + .37, tilt: Math.max(-.2, Math.min(.2, Math.atan2(E.y[v] - E.y[v - 1], L))) * (forward ? 1 : -1),
       turn: Math.atan2(-uz, ux) + (forward ? 0 : Math.PI), nx: uz * side, nz: -ux * side, fx: forward ? ux : -ux, fz: forward ? uz : -uz,
     };
     spots.push(spot); group.spots.push(spot);
@@ -48,31 +49,27 @@ for (const [e, side, type, area, limit, at] of data) {
 
 export const groups = [...byEdge.values()].flat();
 
-export const parked = (() => {
-  const b = new Mesh3(), box = (x0, x1, y0, y1, z, c, inset = 0) => {
-    const P = [[x0, y0, -z], [x1, y0, -z], [x1, y0, z], [x0, y0, z], [x0 + inset, y1, -z + inset * .3], [x1 - inset, y1, -z + inset * .3], [x1 - inset, y1, z - inset * .3], [x0 + inset, y1, z - inset * .3]];
-    for (const [f, n] of [[[4, 7, 6, 5], [0, 1, 0]], [[0, 4, 5, 1], [0, 0, -1]], [[2, 6, 7, 3], [0, 0, 1]], [[1, 5, 6, 2], [1, 0, 0]], [[3, 7, 4, 0], [-1, 0, 0]]]) {
-      const v = f.map(k => b.v(...P[k], ...n, [c, c, c]));
-      b.tri(v[0], v[1], v[2]); b.tri(v[0], v[2], v[3]);
-    }
-  };
-  box(-2.2, 2.2, .25, .95, .9, 1); box(-1.5, 1.1, .95, 1.5, .78, .13, .42);
-  const m = new THREE.InstancedMesh(b.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, metalness: .1 }), spots.length);
-  m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small;
-  scene.add(m);
-  return m;
-})();
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), Z = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-const gone = new THREE.Matrix4().makeScale(0, 0, 0), white = new THREE.Color('#fff');
+// One mesh per car shape. A space takes the next free row when a car arrives and gives it back when the car leaves.
+class Lot {
+  constructor(geos, mat, n) { this.own = geos.map(() => []); this.meshes = geos.map(g => { const m = new THREE.InstancedMesh(g, mat, n); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.count = 0; m.setColorAt(0, new THREE.Color()); scene.add(m); return m; }); }
+  put(p, matrix) { const b = p.car.body ?? 1, L = this.own[b], m = this.meshes[b]; if (p.at && p.at[0] !== b) this.free(p); if (!p.at) { p.at = [b, L.length]; L.push(p); m.count = L.length; } m.setMatrixAt(p.at[1], matrix); m.setColorAt(p.at[1], p.car); }
+  free(p) { if (!p.at) return; const [b, i] = p.at, L = this.own[b], m = this.meshes[b], last = L.pop(); p.at = null; if (last !== p) { L[i] = last; last.at[1] = i; m.instanceMatrix.array.copyWithin(i * 16, L.length * 16, L.length * 16 + 16); m.instanceColor.array.copyWithin(i * 3, L.length * 3, L.length * 3 + 3); } m.count = L.length; }
+  near(on) { const g = on ? parkedGeo : parkedFar; this.meshes.forEach((m, b) => { m.geometry = g[b]; }); }
+  sync() { for (const m of this.meshes) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
+  set visible(v) { for (const m of this.meshes) m.visible = v; }
+}
+export const NEAR = small ? 160 : 380;           // metres: past this, parked cars switch to the simple shape
+export const parkedGeo = bodyGeo(false), parkedFar = farGeo(), parkedMat = vehicleMaterial();
+const parked = new Lot(parkedGeo, parkedMat, spots.length);
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), Z = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), NOSE = new THREE.Vector3(0, 0, 1), TIP = new THREE.Quaternion();
 function place(p, k = 0) { // k: 0 parked at the curb, 1 out in the lane
-  if (!p.car) { parked.setMatrixAt(p.i, gone); return; }
+  if (!p.car) { parked.free(p); return; }
   const E = net.edges[p.g.e], out = p.far - (E.lf && E.lb ? 1.55 : 0), dir = p.move?.dir || 1, steer = Math.sin(k * Math.PI) * dir * out;
   Q.setFromAxisAngle(UP, k ? Math.atan2(-(p.fz * 5 + p.nz * steer), p.fx * 5 + p.nx * steer) : p.turn);
   V.set(p.x + p.nx * out * k + p.fx * 5 * k * dir, p.y, p.z + p.nz * out * k + p.fz * 5 * k * dir);
-  Z.setScalar(1); M.compose(V, Q, Z); parked.setMatrixAt(p.i, M);
+  Q.multiply(TIP.setFromAxisAngle(NOSE, p.tilt)); Z.setScalar(1); M.compose(V, Q, Z); parked.put(p, M);
 }
-const paint = p => parked.setColorAt(p.i, p.car || white);
-for (const p of spots) { p.car = null; parked.setMatrixAt(p.i, gone); parked.setColorAt(p.i, white); }
+for (const p of spots) p.car = null;
 
 export const closed = e => { const f = laneState(net.edges[e], S.changes.get(e)); return !f.f && !f.b; };
 const wants = (p, shut) => !shut && (p.rank < fullAt(p.g.area, S.hour) || !!hooks.gameParking?.(p, S.hour));
@@ -83,12 +80,12 @@ export function settle() { // jump straight to the right number of parked cars, 
     for (const g of groups) for (const p of g.spots) {
       const w = wants(p, shut);
       p.move = null;
-      if (w !== !!p.car) { p.car = w ? Cars.paint() : null; paint(p); }
+      if (w !== !!p.car) p.car = w ? Cars.paint() : null;
       place(p);
     }
   }
   moving.clear();
-  parked.instanceMatrix.needsUpdate = parked.instanceColor.needsUpdate = true;
+  parked.sync();
 }
 
 // A space opens up: the parked car pulls out and joins traffic. A space fills: a passing car leaves traffic and pulls in.
@@ -105,7 +102,7 @@ function arrive(p) {
   let paintIt = null;
   if (a !== undefined && c.sim) { const L = net.edges[p.g.e].L; paintIt = c.takeNear(a, c.g.dir[a] > 0 ? p.s : L - p.s, 12); }
   if (!paintIt && a !== undefined && Math.random() > .25) return false; // wait for a passing car
-  p.car = paintIt || Cars.paint(); paint(p);
+  p.car = paintIt || Cars.paint();
   p.move = { dir: -1, t: 0, d: 1.7 }; moving.add(p);
   return true;
 }
@@ -113,7 +110,7 @@ function arrive(p) {
 let lastHour = -9, lastWeekend, tick = 0, cursor = 0;
 export function parkingFrame(dt, dist) {
   const show = /model|traffic|parking/.test(S.mode) && dist < 3600;
-  parked.visible = show;
+  parked.visible = show; parked.near(dist < NEAR);
   const jump = Math.abs(S.hour - lastHour), far = Math.min(jump, 24 - jump) > .12 || lastWeekend !== S.weekend;
   lastHour = S.hour; lastWeekend = S.weekend;
   if (far || !S.live) { if (far) { settle(); afterParking(); } return; }
@@ -145,7 +142,7 @@ export function parkingFrame(dt, dist) {
     }
     touched = true;
   }
-  if (touched) parked.instanceMatrix.needsUpdate = parked.instanceColor.needsUpdate = true;
+  if (touched) parked.sync();
   if ((slow += dt) > 2) { slow = 0; afterParking(); }
 }
 let slow = 0;

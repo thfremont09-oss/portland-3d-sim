@@ -3,6 +3,7 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
 import { goreLanes } from '../sim/src/gore.ts';
 import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
+import { facade } from './facade.js';
 import { Cars } from './cars.js';
 import { Walkers } from './people.js';
 import { makeFields } from './fields.js';
@@ -32,7 +33,7 @@ async function boot() {
   ground = makeGround(city, parcels, T, small ? 2048 : 4096); ground.draw(); ren.initTexture?.(ground.tex);
   const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0); add(new THREE.Mesh(T.geo, tm), 0, 1);
   add(new THREE.Mesh(makeShore(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: 2 })), 0, 1);
-  B = makeBuildings(city, parcels, T, scan.roofs); bMat = facade(); B.mesh = add(new THREE.Mesh(B.geo, bMat), 1, 1); await idle();
+  B = makeBuildings(city, parcels, T, scan.roofs, net, small); bMat = facade(uni); B.mesh = add(new THREE.Mesh(B.geo, bMat), 1, 1); await idle();
   R = makeStreets(net, T, W, streets.covered, bridges); roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }); const flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(flat, .7); Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: .35, polygonOffsetUnits: 1 });
   R.walkMesh = add(new THREE.Mesh(R.walk, flat), 0, 1); R.mesh = add(new THREE.Mesh(R.road, roadMat), 0, 1); R.markMesh = add(new THREE.Mesh(R.mark, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })), 0, 1); add(new THREE.Mesh(R.deck, new THREE.MeshStandardMaterial({ vertexColors: true, side: 2 })), 1, 1); add(new THREE.Mesh(makeRail(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, side: 2 })), 0, 1);
   const F = makeFields(sports, T), paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(paint, .5); Object.assign(paint, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); add(new THREE.Mesh(F.flat, paint), 0, 1); add(new THREE.Mesh(F.up, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: 2 })), 1, 1);
@@ -40,7 +41,7 @@ async function boot() {
   plantTrees(); hi = { g: new THREE.Group() }; scene.add(hi.g);
   indexAll(); const b = bytes(net.od), n = net.zones.length; od = new Float64Array(n * n); for (let i = 0; i < n * n; i++) od[i] = (b[i * 2] | b[i * 2 + 1] << 8) / 20;
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();
-  cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
+  cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); cars.ground = (x, z) => (R.lift(x, z) ?? T.h(x, z)) + .36; base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
   ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; document.body.classList.add('ready'); requestAnimationFrame(loop); if (!calm && !test) swoop();
 }
 const add = (m, cast, recv) => { m.castShadow = !!cast; m.receiveShadow = !!recv; m.matrixAutoUpdate = false; scene.add(m); return m; };
@@ -57,19 +58,6 @@ function setupScene() {
 }
 function size() { const w = innerWidth, h = innerHeight; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
 function snowy(m, k) { m.onBeforeCompile = s => { s.uniforms.uS = uni.snow; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uS;').replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.89,.92),uS*${(1 - k).toFixed(2)}*.82);`); }; }
-function facade() {                              // window grid drawn in the shader. Window positions are illustrative.
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86 }); m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uN: uni.night, uS: uni.snow, uP: uni.plan }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 wall;varying vec4 vL;varying float vUp;flat varying float vK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL=wall;vUp=normal.y;vK=wall.w;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vL;varying float vUp;flat varying float vK;uniform float uN,uS,uP;vec3 gE;float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-gE=vec3(0.);
-if(vL.z>1.5){ float kind=floor(vK),seed=floor(fract(vK)*1000.)*.013; diffuseColor.rgb*=mix(.7,1.,smoothstep(-1.,5.,vL.y));
- if(kind>.5){ float fh=kind>1.5?3.7:3.1, cw=kind>2.5?2.7:kind>1.5?3.:2.5; float n=max(1.,floor((vL.z-.6)/cw)); float u=(vL.x-.3)/(vL.z-.6)*n, v=vL.y/fh; vec2 id=vec2(floor(u),floor(v)),f=vec2(fract(u),fract(v)); float ww=kind>1.5?.31:.21; if(kind>2.5&&id.y<.5)ww=.43;
-  vec2 hw=vec2(ww,kind>1.5?.30:.27); if(kind>2.5&&id.y<.5)hw.y=.36; vec2 d=abs(f-vec2(.5,.54)),aa=fwidth(vec2(u,v))*.75; float far=clamp(max(aa.x,aa.y)*2.4-.25,0.,1.); float win=(1.-smoothstep(hw.x-aa.x,hw.x+aa.x,d.x))*(1.-smoothstep(hw.y-aa.y,hw.y+aa.y,d.y)); win=mix(win,hw.x*hw.y*3.2,far)*step(0.,vL.y)*step(.5,vL.z-.6)*(1.-uP*.65);
-  float trim=(1.-smoothstep(hw.x+.045,hw.x+.06,d.x))*(1.-smoothstep(hw.y+.045,hw.y+.06,d.y))*(1.-far); if(kind<1.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.86,.82),trim*.8*(1.-uP)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.11,.135),win*.86);
-  float lit=step(h2(id+seed),kind>1.5?.42:.5); lit=mix(lit,.45,far); gE=mix(vec3(1.,.67,.32),vec3(1.,.86,.62),h2(id.yx+seed*3.))*lit*win*uN*1.15; } }
-else if(vUp>.35) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.91,.94),uS*.92);`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=gE;'); }; return m;
-}
 function plantTrees() {                           // real city street-tree inventory: position, species group, trunk size
   const a = city.trees, n = a.length / 4, lists = [[], []]; for (let i = 0; i < n; i++) lists[a[i * 4 + 2] === 5 ? 1 : 0].push(i);
   const trunk = (g, h, r) => { const c = new THREE.CylinderGeometry(r * .7, r, h, 5, 1, true).toNonIndexed(); c.translate(0, h / 2, 0); return c; }, merge = (top, tr, tc) => { top = top.index ? top.toNonIndexed() : top; const P = [...top.attributes.position.array, ...tr.attributes.position.array], N = [...top.attributes.normal.array, ...tr.attributes.normal.array], k = top.attributes.position.count, q = tr.attributes.position.count, L = []; for (let i = 0; i < k; i++) L.push(1); for (let i = 0; i < q; i++) L.push(0); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('leaf', new THREE.Float32BufferAttribute(L, 1)); return g; };
@@ -156,7 +144,7 @@ function inspect() { drawCard(); hooks.card?.(S.sel); }
 function drawCard() {
   const el = $('#info'), s = S.sel; el.hidden = !s; document.body.classList.toggle('picked', !!s); if (!s) return; const head = (t, sub) => `<header><div><h2>${esc(t)}</h2><p>${sub}</p></div><button class="x" id="close" aria-label="Close details"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header>`;
   if (s.kind === 'lot') {
-    const b = B.list[s.b], p = parcels[s.p], bh = b && `<section>${sec('Building', 'City records unless marked')}<dl>${row('Height', num(b.h * 3.2808) + ' ft', HM[b.method][0], b.method ? HM[b.method][1] : '')}${b.floors ? row('Floors', b.floors, b.method === 5 ? 'o' : b.method < 2 ? (b.method ? 'c' : 'p') : 'o') : ''}${row('Footprint', num(area(b.ring) * 10.764) + ' sq ft', 'c')}${p ? row('Built', p[7] || '', 'c') : ''}</dl></section>`;
+    const b = B.list[s.b], p = parcels[s.p], bh = b && `<section>${sec('Building', 'City records unless marked')}<dl>${row('Height', num(b.h * 3.2808) + ' ft', HM[b.method][0], b.method ? HM[b.method][1] : '')}${b.floors ? row('Floors', b.floors, b.method === 5 ? 'o' : b.method < 2 ? (b.method ? 'c' : 'p') : 'o') : ''}${row('Footprint', num(area(b.ring) * 10.764) + ' sq ft', 'c')}${p ? row('Built', p[7] || '', 'c') : ''}${b.fact ? row('Walls', b.fact[1], 'p', 'Source: ' + b.fact[2]) : ''}</dl></section>`;
     if (!p) el.innerHTML = head('Building', 'No matching tax lot') + bh; else { const z = zoneInfo(p[10]), tot = p[8] + p[9];
       el.innerHTML = head(p[13] || p[2] || 'Lot without an address', esc(p[13] ? p[2] : tidy(p[3]))) + `<section>${sec('Lot', 'City records')}<dl>${row('Current use', esc(tidy(p[3])), 'c')}${row('Lot size', p[4] ? num(p[4]) + ' sq ft' : num(p[15]) + ' sq ft', p[4] ? 'c' : 'o')}${row('Homes', p[5] || '', 'c')}${row('Assessed value', tot ? usd(tot) : '', 'c', tot ? `Land ${usd(p[8])}, building ${usd(p[9])}` : '')}${row('City lot number', esc(p[1]), '')}</dl></section>${bh || ''}<section>${sec('Rules that apply here', 'City maps')}<dl>${row('Zone', `<i class="dot" style="background:${z.color}"></i>${esc(p[10])} <small>${esc(z.name)}</small>`, 'c')}${row('Extra rules', esc(p[11].split(';').filter(Boolean).join(', ')) || 'None mapped', 'c')}${row('Historic district', p[12] ? esc(p[12]) : 'No', 'c')}</dl><div id="rules"></div></section>`; }
   } else {

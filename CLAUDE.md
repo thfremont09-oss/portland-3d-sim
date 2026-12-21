@@ -33,7 +33,10 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/cars.js`: moving cars. The engine in `sim/` drives them along the model's routes. This file hands it the corrected list of lights from `streets.json`.
 - `src/stops.js`: makes the engine's cars obey stop signs. The engine has no stop signs of its own, so each signed approach gets a hidden light that turns green once the car has stopped and had its turn. Nothing in `sim/` is changed for this.
 - `src/live.js`: the street card's lanes, crash or roadwork, and speed limit buttons
-- `src/vehicles.js`: models for the engine's vehicle kinds (car, box truck, bus), each the engine's length. The engine sends each vehicle's front, so `cars.js` draws the model half its length behind it.
+- `src/looks.js`: what each building is made of. Picks wall material, period and window style from the assessor's year built, use and floor count. `FACTS` holds published wall materials for landmarks, with sources; the lot card shows them. Add to it only with a source.
+- `src/facade.js`: draws walls, windows, doors, shop fronts and roof texture on the graphics card, from the codes `looks.js` makes. Cornices, eaves, front steps, awnings and chimneys are real geometry, made by `edgeTrim` and `extras` in `src/city.js` (left out on phones).
+- `src/vehicles.js`: seven car shapes, a box truck and a bus, plus paint colors. A car's color object also carries its shape (`color.body`), so it stays the same car when it parks. Cars are 4.05 to 4.85 m; the engine treats every car as 4.5 m. The engine sends each vehicle's front, so `cars.js` draws the model half its length behind it.
+- Car motion: the engine moves five times a second. `cars.js` draws each car gliding between its last two engine positions, so everything is shown 0.2 s late. Don't go back to `sim.frame(ahead)` for drawing: it holds cars at the end of a block and then jumps them into the junction.
 - `test/stops.test.mjs`: checks on GitHub that the engine runs the real lights and that drivers stop at every stop sign.
 - `src/rules.js`: zone and land-use groups, hourly traffic pattern
 - `docs/code-map.md`: Graphify map of the code from December 15, 2026. It may be out of date.
@@ -78,6 +81,9 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 
 ## Known limits
 
+- Building looks: shapes are measured, but wall materials are published for only 19 landmarks. Everywhere else material, paint color, windows, doors, awnings and chimneys are guesses from age and use. Many old buildings have 1900 as their year built, which looks like the assessor's stand-in for "old, not sure". Real estate photos are copyrighted and weren't used.
+- Where a ramp and the street it joins have different heights in the data, a car now slides between them, but the slope can be too steep (I-295 and Route 77 ramps).
+- The mix of car shapes and colors is a guess, not a Portland count.
 - Heights: about 96% of buildings are measured by the 2020 laser scan (4,398 of 4,592). Its tile files go in `raw/lidar/` (USGS project ME_SouthCoastal_2020_A20, 16 tiles cover the area, 10 of them have our buildings). Buildings newer than 2020, or hidden by trees, keep an estimate.
 - `roofs.py` tries several ways to draw each roof (flat, pitched, detailed, stepped) on half the laser points, keeps the one that best predicts the other half, then redraws it with all of them. `detailed` is what gives houses their dormers, porches and ells. That tests the fit, not the scan. Independent check: the cathedral spire measures 209 ft against a published 204. Some published heights look wrong (One Monument Square: 110 published, about 144 scanned).
 - Elsewhere heights are estimated from floor counts, homes per lot, assessed value or a typical height. The city's `SQFT` field is lot size, not floor area.
