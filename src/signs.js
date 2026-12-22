@@ -1,0 +1,22 @@
+// Shop signs: names of real places (data/venues.json) on the front of the nearest building. The lettering and colors are made up.
+import * as THREE from 'three';
+import { hash, inRing } from './city.js';
+
+const BOARD = [['#16302b', '#e8dcb8'], ['#1b2433', '#e9e4d6'], ['#5b1d1a', '#f0e2c4'], ['#211d1a', '#dcb868'], ['#e6dfcd', '#2a2a28'], ['#2d3a26', '#efe6cf'], ['#1d1d1f', '#f1efe9']], FONT = ['700 38px Georgia, serif', '600 36px "Gill Sans", Overpass, sans-serif', 'italic 600 38px Georgia, serif', '800 34px Overpass, Arial, sans-serif'], ACROSS = 6, CW = 340, CH = 60;
+export function makeSigns(venues, B, uni, small) {
+  const rows = venues.filter(v => v[0] && (v[1] !== 'hotel' || v[0].length < 30)), down = Math.ceil(rows.length / ACROSS), k = small ? .5 : 1, c = document.createElement('canvas'); c.width = ACROSS * CW * k; c.height = down * CH * k; const x = c.getContext('2d'); x.scale(k, k); x.textAlign = 'center'; x.textBaseline = 'middle';
+  const P = [], U = [], N = [], G = [], taken = new Map(); let I = 0;
+  rows.forEach(([name, kind, vx, vz], i) => {
+    let best = null, top = 14; for (const b of B.list) { if (!b.front || b.front.L < 3 || vx < b.box[0] - 14 || vx > b.box[2] + 14 || vz < b.box[1] - 14 || vz > b.box[3] + 14) continue; const f = b.front, d = inRing(b.ring, vx, vz) ? 0 : Math.min(...b.ring.map((a, j) => { const q = b.ring[(j + 1) % b.ring.length], dx = q[0] - a[0], dz = q[1] - a[1], t = Math.max(0, Math.min(1, ((vx - a[0]) * dx + (vz - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(a[0] + dx * t - vx, a[1] + dz * t - vz); })); if (d < top) { top = d; best = b; } }
+    if (!best || best.h < 3.4) return; const f = best.front, ux = -f.nz, uz = f.nx, wide = Math.min(f.L - .4, Math.max(1.8, Math.min(4.6, name.length * .22))), used = taken.get(best.i) || taken.set(best.i, []).get(best.i), want = (vx - f.x) * ux + (vz - f.z) * uz, lim = Math.max(0, f.L / 2 - wide / 2 - .2);
+    let u = null; for (let s = 0; s < 40 && u === null; s++) { const t = Math.max(-lim, Math.min(lim, want + (s % 2 ? 1 : -1) * (s >> 1) * 1.2)); if (used.every(([p, w]) => Math.abs(p - t) > (w + wide) / 2 + .15)) u = t; } if (u === null) return; used.push([u, wide]);
+    const cx = i % ACROSS * CW, cy = Math.floor(i / ACROSS) * CH, [back, ink] = BOARD[hash(i * 3 + 1) * BOARD.length | 0]; x.fillStyle = back; x.fillRect(cx, cy, CW, CH); x.strokeStyle = ink; x.globalAlpha = .55; x.lineWidth = 2; x.strokeRect(cx + 5, cy + 5, CW - 10, CH - 10); x.globalAlpha = 1; x.fillStyle = ink; x.font = FONT[hash(i * 5 + 2) * FONT.length | 0]; x.fillText(name, cx + CW / 2, cy + CH / 2 + 2, CW - 34);
+    const u0 = cx / (ACROSS * CW), u1 = (cx + CW) / (ACROSS * CW), v1 = 1 - cy / (down * CH), v0 = 1 - (cy + CH) / (down * CH), glow = /bar|club|show|brewery|food/.test(kind) ? 1 : .35, y = best.base + Math.min(3.2, best.h - .4);
+    const face = (o, ax, az, nx, nz, w, h, Y) => { for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { P.push(o[0] + ax * s * w / 2, Y + t * h / 2, o[1] + az * s * w / 2); N.push(nx, 0, nz); U.push(s < 0 ? u0 : u1, t < 0 ? v0 : v1); G.push(glow); } };
+    const o = [f.x + ux * u + f.nx * .1, f.z + uz * u + f.nz * .1]; face(o, f.nz, -f.nx, f.nx, f.nz, wide, .5, y);
+    if (best.h > 5 && wide > 1.7) { const e = u - wide / 2 + .1, w = 1.15, r = [f.x + ux * e + f.nx * (.25 + w / 2), f.z + uz * e + f.nz * (.25 + w / 2)]; for (const s of [-1, 1]) face([r[0] + ux * s * .03, r[1] + uz * s * .03], -f.nx * s, -f.nz * s, ux * s, uz * s, w, .46, y + .75); } I++;
+  });
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; const g = new THREE.BufferGeometry(); for (const [n, a, s] of [['position', P, 3], ['normal', N, 3], ['uv', U, 2], ['glow', G, 1]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, s));
+  const m = new THREE.MeshStandardMaterial({ map, roughness: .6 }); m.onBeforeCompile = s => { s.uniforms.uN = uni.night; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow;varying float vGl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGl=glow;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGl;uniform float uN;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.86,.66)*vGl*uN*.9;'); };
+  const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.count = I; return mesh;
+}

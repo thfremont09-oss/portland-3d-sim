@@ -34,6 +34,9 @@ export const FACTS = {
   'Green Memorial A.M.E. Zion Church': ['concrete', 'Concrete', ENC, 2, '#c4c1b8'],
 };
 
+// Years built from the National Register form for the Portland Waterfront district and Portland Downtown's walking tour, where the assessor only has a round "1900".
+export const BUILT = { 'Thompson Block': 1868, 'Rackleff Block': 1867, 'Woodman Block': 1867, 'Elias Thomas Block': 1860, 'Richardson Wharf Company Block': 1865, "Storer Brothers' Block": 1881, "Mariner's Church": 1828, 'Thomas Chadwick & William Duran Block': 1854, 'Nathan & John T. Wood Block': 1876, 'First National Bank Block': 1884, 'State of Maine Armory': 1895, '107 Exchange St': 1866, '334 Fore St': 1792, '375 Fore St': 1866, '119 Exchange St': 1923 };
+
 const list = a => a.map(rgb), pick = (a, r) => a[Math.min(a.length - 1, r * a.length | 0)];
 const PAINT = [
   list(['#efece2', '#f1eee6', '#e2dcc8', '#d8c9a0', '#b9c0bd', '#c9b48c']),                                            // early: whites, creams, ochre
@@ -44,11 +47,11 @@ const PAINT = [
 ];
 const BRICK = list(['#93695d', '#9d7466', '#876055', '#a68474', '#8f6e62', '#9c7f72', '#7a574c']), STONE = list(['#c9c2b2', '#b9b5aa', '#d6d0c2', '#adaca3', '#bfb09c']), CONC = list(['#c5c2b8', '#b3b1a8', '#d0cabb', '#a5a59f']), PANEL = list(['#8f999d', '#b9b6ac', '#6f7a80', '#a99a86', '#c9c8c2', '#7b6a5e']), SHED = list(['#b5b8b5', '#9fa7a8', '#c5c3ba', '#8c979a', '#7d8f9a']);
 const SHINGLES = list(['#66666a', '#57585a', '#6f6c68', '#6f665e', '#5e6265', '#7a7771']), SLATE = list(['#5d6064', '#55575a', '#666266']), TAR = list(['#8f908c', '#a6a59f', '#7b7d7c', '#bcbab2', '#c9c7c0']);
-const WOODTRIM = rgb('#eeebe2'), DARKTRIM = rgb('#3d4649'), STONETRIM = rgb('#cbc4b4'), BROWNSTONE = rgb('#8a6a58'), METAL = rgb('#7d8486');
+const WOODTRIM = rgb('#eeebe2'), DARKTRIM = rgb('#3d4649'), STONETRIM = rgb('#b9b09e'), BROWNSTONE = rgb('#8a6a58'), METAL = rgb('#7d8486');
 
 export function look({ use, year, h, core, old, name, tilted, r1, r2, r3 }) {
   const fact = FACTS[name], church = /RELIGIOUS/.test(use) || /Church|Cathedral/.test(name) && !/FAMILY|CONDO/.test(use), home = /FAMILY|BED|ROOMING/.test(use) || (/CONDOMINIUMS|CONDO MASTER/.test(use) && h < 13), works = /WAREHOUSE|MANUF|AUXIL|TRANSPORT|WHOLES|INDUSTRIAL/.test(use) && !core;
-  const style = fact ? fact[3] : period(year), big = /FOUR|5 TO|11 TO|21/.test(use);
+  const style = fact ? fact[3] : year === 1900 && /Waterfront/.test(old) ? 1 : period(year), big = /FOUR|5 TO|11 TO|21/.test(use);
   let mat;
   if (fact) mat = MAT[fact[0]];
   else if (home && style < 3) mat = r2 < (big ? .42 : /THREE/.test(use) ? .12 : .05) + (old ? .22 : 0) + (style === 0 ? .15 : 0) ? MAT.brick : r2 > .84 && style > 0 ? MAT.shingle : MAT.clapboard;

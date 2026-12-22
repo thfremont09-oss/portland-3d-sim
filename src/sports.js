@@ -2,7 +2,7 @@
 // The fields are real. Who plays, when, and how many people watch are made up to bring the place to life. None of it feeds the traffic model.
 // Players are the walkers' own figures (src/people.js). Every position is worked out from the time, so nothing drifts or piles up.
 import * as THREE from 'three';
-import { figure, cloth } from './people.js';
+import { figure, closeUp, cloth } from './people.js';
 import { S, hooks, ready, T, scene, cam, ctl, goTo, small, uni, setTime, setMode, $ } from './main.js';
 import { load } from './parking.js';
 import { stadium } from './planning.js';
@@ -129,7 +129,9 @@ const MAX = 1400, SEEN = 3000, up = new THREE.Vector3(0, 1, 0), m = new THREE.Ma
 for (const g of [near, far]) { g.setAttribute('look', look); g.setAttribute('gait', gait); }
 const people = new THREE.InstancedMesh(near, cloth(false, uni.night), MAX); people.customDepthMaterial = cloth(true, uni.night); people.frustumCulled = false; people.castShadow = true; people.setColorAt(0, new THREE.Color()); people.count = 0;
 const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ roughness: .6, emissive: '#fff', emissiveIntensity: 0 }), 90); balls.frustumCulled = false; balls.castShadow = true; balls.setColorAt(0, new THREE.Color()); balls.count = 0;
-scene.add(people, balls);
+const CLOSE = 120, FACE = 34, face = closeUp(), own = k => new THREE.InstancedBufferAttribute(new Float32Array(CLOSE * k), k).setUsage(THREE.DynamicDrawUsage); face.setAttribute('look', own(4)); face.setAttribute('gait', own(2));   // the detailed figure, for anyone right by the camera
+const closer = new THREE.InstancedMesh(face, people.material, CLOSE); closer.customDepthMaterial = people.customDepthMaterial; closer.frustumCulled = false; closer.castShadow = true; closer.setColorAt(0, new THREE.Color()); closer.count = 0;
+scene.add(people, closer, balls);
 const C = l => l.map(c => new THREE.Color(c)), TEES = C(['#2f4f73', '#8d2f2b', '#4f6a58', '#c5cacc', '#b9a37c', '#d9893a', '#e9ebea', '#6b4f7a', '#3f7d86', '#33393d']), PAIRS = C(['#2c5f9e', '#e8e8e4', '#b5382f', '#2d3136', '#d98a2b', '#2f6a4a']), HEARTS = C(['#17233c', '#f0eee6', '#d9702b', '#3e9a63', '#e6d23f']), BALL = Object.fromEntries(Object.entries({ soccer: [.11, '#fbfbf7'], frisbee: [.14, '#ffffff'], basketball: [.12, '#c9682c'], tennis: [.05, '#dcf05a'], pickleball: [.05, '#e6f25c'], volleyball: [.11, '#f7f0d2'], baseball: [.05, '#ffffff'], softball: [.06, '#e2ee5e'] }).map(([k, [r, c]]) => [k, [r, new THREE.Color(c)]]));
 const make = kind => /soccer|frisbee|basketball/.test(kind) ? invade : /ball$/.test(kind) && /base|soft/.test(kind) ? diamond : rally;
 const about = (k, bag = 0) => [Math.floor(rnd(k, 1) * 6), Math.floor(rnd(k, 2) * 5), Math.floor(rnd(k, 3) * 6), (rnd(k, 4) < .4 ? 2 : 0) + (rnd(k, 5) < bag ? 1 : 0)];
@@ -194,9 +196,10 @@ const pools = new Map(), wash = g => { const key = g.late ? 'sand' : g; if (pool
 // ---------------------------------------------------------------- every frame
 let t = 0, games = [], key = '', n = 0, nb = 0, cheer = 0, was = null;
 export const now = () => games.map(o => ({ sport: o.kind, field: o.g.id, x: o.g.x, z: o.g.z }));
-export const count = () => ({ people: people.count, fans: Object.values(fans).flat().reduce((s, f) => s + (f.visible ? f.count : 0), 0), games: games.length });
+export const count = () => ({ people: people.count + closer.count, fans: Object.values(fans).flat().reduce((s, f) => s + (f.visible ? f.count : 0), 0), games: games.length });
 function person(p, x, y, z, h, big, phase, amount) {
-  if (n >= MAX) return; v.set(x, y, z); q.setFromAxisAngle(up, -h); size.setScalar(big * p.tall); people.setMatrixAt(n, m.compose(v, q, size)); people.setColorAt(n, p.shirt); look.set(p.look, n * 4); gait.setXY(n, phase, amount); n++;
+  v.set(x, y, z); const by = closer.count < CLOSE && v.distanceToSquared(cam.position) < FACE * FACE, o = by ? closer : people; if (!by && n >= MAX) return; const i = by ? closer.count++ : n++, a = o.geometry.attributes;
+  q.setFromAxisAngle(up, -h); size.setScalar(big * p.tall); o.setMatrixAt(i, m.compose(v, q, size)); o.setColorAt(i, p.shirt); a.look.set(p.look, i * 4); a.gait.setXY(i, phase, amount);
 }
 function runner(p, a, b, ball, o, big, dt) {     // a is now, b is a moment later: the difference gives the speed and which way to face
   const A = o.place(a[0], a[1]), B = o.place(b[0], b[1]), dx = B[0] - A[0], dz = B[1] - A[1], sp = Math.hypot(dx, dz) / .12, to = o.place(ball[0], ball[1]), want = sp > .9 ? Math.atan2(dz, dx) : Math.atan2(to[1] - A[1], to[0] - A[0]); p.h += (((want - p.h) % TAU + TAU * 1.5) % TAU - Math.PI) * Math.min(1, dt * 7); p.step = (p.step + Math.min(sp, 8) * dt / (1.2 + sp * .16) * TAU / 1.25) % TAU; person(p, A[0], o.y(A[0], A[1]), A[1], p.h, big, p.step, sp < .35 ? 0 : Math.min(1.7, .45 + sp * .24));
@@ -206,7 +209,7 @@ function kick(kind, b, o, big) { if (nb >= 90) return; const [r, c] = BALL[kind]
 export function sportsFrame(dt, dist) {
   if (S.live) t += dt; pulse.time.value = t; const dark = uni.night.value, home = hooks.game?.() || null, arena = stadium(), id = home === 'cass' && !arena ? null : home, h = S.hour < 5 ? S.hour + 24 : S.hour, seen = /model|traffic|parking/.test(S.mode) && dist < SEEN;
   const k = `${Math.floor(S.hour * 6)},${S.season},${S.weekend},${dark > .55},${home}`; if (k !== key) { key = k; const next = playing(S.hour); games = next.map(o => games.find(g => g.g === o.g && g.kind === o.kind && g.slot === o.slot) || start(o)); }
-  n = nb = 0; const eye = S.foot ? cam.position : ctl.target, big = clamp(dist / 170, 1, 2.2);
+  n = nb = closer.count = 0; const eye = S.foot ? cam.position : ctl.target, big = clamp(dist / 170, 1, 2.2);
   if (seen) for (const o of games) {
     if (Math.hypot(o.g.x - eye.x, o.g.z - eye.z) > dist * 2.2 + 300) continue; const tt = t + o.t0, ball = o.play.ball(tt); o.P.forEach((p, i) => runner(p, o.play.spot(i, tt), o.play.spot(i, tt + .12), ball, o, big, dt)); for (const p of o.see) person(p, p.x, o.y(p.x, p.z), p.z, p.h, big, 0, 0); kick(o.kind, ball, o, big);
   }
@@ -223,6 +226,7 @@ export function sportsFrame(dt, dist) {
   }
   for (const f in fans) for (const x of fans[f]) x.visible = false;
   if (fill && seen) { const list = crowdFor(id), all = list.reduce((s, f) => s + f.all, 0), share = Math.min(1, FANS[id] / all) * fill * (small ? .5 : S.lite ? .6 : 1); for (const f of list) { f.count = Math.round(f.all * share); f.visible = true; } }
+  if (closer.count) for (const b of [closer.instanceMatrix, closer.instanceColor, face.attributes.look, face.attributes.gait]) b.needsUpdate = true;
   people.geometry = dist > 160 ? far : near; people.count = n; balls.count = nb; if (n) { people.instanceMatrix.needsUpdate = people.instanceColor.needsUpdate = look.needsUpdate = gait.needsUpdate = true; } if (nb) balls.instanceMatrix.needsUpdate = balls.instanceColor.needsUpdate = true; balls.material.emissiveIntensity = dark * .5; people.castShadow = dist < 900;
   // lights
   const lit = dark > .3; arena?.light(dark, id === 'cass' && fill > 0); const oaks = lit && games.some(o => o.g.late || o.g.lit === 23.4); headLight.color.setScalar(oaks ? 3 : .55); netMesh.visible = S.season !== 'winter' && dist < 1800;
