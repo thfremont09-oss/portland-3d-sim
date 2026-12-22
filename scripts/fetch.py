@@ -67,3 +67,5 @@ for n,u,f in L:
     if only and n not in only: continue
     try: layer(n,u,f)
     except Exception as e: print(n,'FAIL',e,flush=True)
+if not only or 'new_outlines' in only:   # buildings the city drew or changed after the 2020 laser scan. heights.py uses it
+    layer('new_outlines',C+'/structure/Buildings/MapServer/9','OBJECTID,CreaterDate,LastUpdate',"BLDGSTATUS='existing' AND (CreaterDate>=DATE '2020-03-01' OR LastUpdate>=DATE '2020-03-01')")
