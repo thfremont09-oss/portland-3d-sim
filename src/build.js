@@ -4,14 +4,16 @@ import * as THREE from 'three';
 import { inRing, blockOf } from './city.js';
 import { facade } from './facade.js';
 import { S, hooks, uni, scene, cam, ctl, T, B, net, parcels, od as everyday, small, goTo, $, esc, num, row, select, inspect, redraw } from './main.js';
-import { groups, closed, fullAt } from './parking.js';
+import { groups, closed, fullAt, load } from './parking.js';
 import { spaces } from './lots.js';
 import { ghosts, toggle } from './planning.js';
-import { USES, area, corners, inside, fit, grow, height, tripsOf, pack, unpack } from './plan.js';
+import { split, MODES } from './travel.js';
+import { USES, area, corners, inside, fit, grow, height, tripsOf, pack, unpack, clamp } from './plan.js';
 
 const FT = 3.2808, SQ = 10.764, MIL = 12.58, WALK = 400, MOST = 12, PARK = 2;
 const place = p => parcels[p][2] || parcels[p][13] || 'lot ' + parcels[p][1], tidyId = p => parcels[p][1].replace(/\s+/g, '_');
 const about = n => n >= 1000 ? Math.round(n / 50) * 50 : n >= 100 ? Math.round(n / 10) * 10 : Math.round(n);
+const pct = v => `${Math.round(v * 100)}%`, rest = m => `${100 - ['walk', 'bus', 'bike'].reduce((s, k) => s + Math.round(m[k] * 100), 0)}%`;
 const money = n => n >= 1e6 ? `$${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} million` : `$${num(Math.round(n / 1000) * 1000)}`;
 
 export const plans = [];
@@ -38,21 +40,42 @@ function gone(b) {                               // homes, offices and shops in 
   const on = B.list.filter(o => twins(b.p).includes(o.p)), out = replaced(b), f = l => l.reduce((s, o) => s + area(o.ring) * floorsOf(o), 0), p = parcels[b.p], share = on.length ? f(out) / f(on) : 0, k = f(out) * SQ / 1000;
   return { n: out.length, share, homes: Math.round((p.homes || p[5] || 0) * share), office: /^OFFICE/.test(p[3]) ? k : 0, shops: /^RETAIL|^MULTI-USE COM/.test(p[3]) ? k / (p[5] ? 3 : 1) : 0 };
 }
+const [travel, metro] = await Promise.all(['travel.json', 'transit.json'].map(load));
+const spot = net.zones.map(i => [net.nodes[i][0] / 10, net.nodes[i][1] / 10]), stops = metro.stops.map(s => { const e = net.edges[s.e]; let k = 1; while (k < e.S.length - 1 && e.S[k] < s.d) k++; const t = (s.d - e.S[k - 1]) / (e.S[k] - e.S[k - 1] || 1), a = e.P[k - 1], c = e.P[k]; return [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t]; });
+const ways = (b, kind) => split(travel, spot, net.gates, stops, b.x, b.z, kind);
+function people(b, g) {                          // [kind, arriving, leaving, how they travel], new minus replaced
+  const net2 = (a, c) => [a[0] - c[0], a[1] - c[1]], h = net2(tripsOf(homesIn(b), 0, 0), tripsOf(g.homes, 0, 0)), w = net2(tripsOf(0, officeIn(b), shopsIn(b)), tripsOf(0, g.office, g.shops));
+  return [['homes', ...h, ways(b, 'homes')], ['jobs', ...w, ways(b, 'jobs')]];
+}
+function mix(b) {                                // how people get to and from the new building itself
+  const h = tripsOf(homesIn(b), 0, 0), w = tripsOf(0, officeIn(b), shopsIn(b)), H = h[0] + h[1], W = w[0] + w[1], a = ways(b, 'homes'), c = ways(b, 'jobs'); return Object.fromEntries(MODES.map(m => [m, (a[m] * H + c[m] * W) / (H + W || 1)]));
+}
 function effect(b) {
-  const g = gone(b), add = tripsOf(homesIn(b), officeIn(b), shopsIn(b)), less = tripsOf(g.homes, g.office, g.shops), p = parcels[b.p], v = compare(b.use), C = corners(b);
+  const g = gone(b), parts = people(b, g), cars = parts.reduce((t, [, i, o, q]) => t + (i + o) * q.car, 0), p = parcels[b.p], v = compare(b.use), C = corners(b);
   const lost = spaces.filter(s => inRing(C, s.x, s.z)).length, night = homesIn(b) * b.cars, day = (officeIn(b) + shopsIn(b)) * PARK, when = night >= day ? 21 : 12, over = Math.max(0, (when === 21 ? night : day) - b.spaces);
   const land = p[8] || 0, keep = (p[9] || 0) * (1 - g.share), now = land + (p[9] || 0), f = gross(b);
-  return { g, in: add[0] - less[0], out: add[1] - less[1], trips: add[0] + add[1] - less[0] - less[1], lost, night, day, when, over, now, lo: land + keep + f * v.lo, hi: land + keep + f * v.hi, tax: (p.net || 0) * MIL / 1000, v, acres: p[15] / 43560 };
+  return { g, parts, trips: cars, mix: mix(b), lost, night, day, when, over, now, lo: land + keep + f * v.lo, hi: land + keep + f * v.hi, tax: (p.net || 0) * MIL / 1000, v, acres: p[15] / 43560 };
 }
 function curb(b, e) {                            // spill onto the street, nearest open spaces first
   const near = groups.filter(g => !closed(g.e)).map(g => ({ g, d: Math.hypot(g.spots[0].x - b.x, g.spots[0].z - b.z) })).filter(o => o.d < WALK).sort((a, c) => a.d - c.d), all = near.flatMap(o => o.g.spots), full = q => q.rank < fullAt(q.g.area, e.when) || q.plan && q.plan.b !== b && q.plan.when === e.when, before = all.filter(full).length, free = all.filter(q => !full(q)), take = Math.min(free.length, Math.round(e.over));
   return { all: all.length, before, take, free, none: Math.round(e.over) - take };
 }
 const zoneNear = b => { let best = net.gates, bd = 1e9; for (let z = net.gates; z < net.zones.length; z++) { const n = net.nodes[net.zones[z]], d = Math.hypot(n[0] / 10 - b.x, n[1] / 10 - b.z); if (d < bd) { bd = d; best = z; } } return best; };
+let shift = 0; const MILE = 1.609, short = [];   // trips under a mile that stay on the peninsula
+for (let a = net.gates; a < net.zones.length; a++) for (let c = net.gates; c < net.zones.length; c++) if (a !== c && Math.hypot(spot[a][0] - spot[c][0], spot[a][1] - spot[c][1]) * travel.detour / 1000 < MILE) short.push(a * net.zones.length + c);
+const shorts = short.reduce((s, i) => s + everyday[i], 0);
+hooks.shift = { get: () => shift, set: v => { shift = clamp(Math.round(v) || 0, 0, 50); save(); hooks.recalc?.(); }, cut: () => shorts * shift / 100, share: shorts / everyday.reduce((s, v) => s + v, 0) };
 export function trips() {                        // everyday trips plus the new ones, spread like today's trips to and from the peninsula
-  if (!plans.length) return null; const Z = net.zones.length, table = everyday.slice(), to = new Float64Array(Z), from = new Float64Array(Z); let all = 0;
-  for (let a = 0; a < Z; a++) for (let b = 0; b < Z; b++) { const q = everyday[a * Z + b]; from[a] += q; to[b] += q; all += q; }
-  for (const b of plans) { const e = effect(b), h = zoneNear(b); for (let z = 0; z < Z; z++) if (z !== h) { table[z * Z + h] = Math.max(0, table[z * Z + h] + e.in * from[z] / (all - from[h])); table[h * Z + z] = Math.max(0, table[h * Z + z] + e.out * to[z] / (all - to[h])); } }
+  if (!plans.length && !shift) return null; const Z = net.zones.length, table = everyday.slice(), to = new Float64Array(Z), from = new Float64Array(Z);
+  for (let a = 0; a < Z; a++) for (let b = 0; b < Z; b++) { const q = everyday[a * Z + b]; from[a] += q; to[b] += q; }
+  if (shift) for (const i of short) table[i] *= 1 - shift / 100;
+  let gate = [0, 0]; for (let g = 0; g < net.gates; g++) gate = [gate[0] + from[g], gate[1] + to[g]];
+  for (const b of plans) {
+    const h = zoneNear(b); for (const [, come, go, q] of effect(b).parts) for (let z = 0; z < Z; z++) {
+      if (z === h) continue; const g = z < net.gates;
+      table[z * Z + h] = Math.max(0, table[z * Z + h] + come * (g ? q.far * from[z] / gate[0] : q.inside[z])); table[h * Z + z] = Math.max(0, table[h * Z + z] + go * (g ? q.far * to[z] / gate[1] : q.inside[z]));
+    }
+  }
   return table;
 }
 hooks.trips = trips; hooks.plans = () => plans.map(b => ({ text: `${title(b)}, ${place(b.p)}`, trips: effect(b).trips, remove: () => remove(b), open: () => select({ kind: 'lot', p: b.p, b: -1 }, true) }));
@@ -138,7 +161,8 @@ function numbers() {
   const p = parcels[b.p], sg = Math.round(e.trips), taxLo = e.lo * MIL / 1000, taxHi = e.hi * MIL / 1000, pc = k => c.all ? Math.round(k / c.all * 100) : 0, per = v => money(v / e.acres);
   out.innerHTML = row('Floor space', `${num(about(gross(b)))} sq ft`, 'o', `${Math.round(b.w * FT)} by ${Math.round(b.d * FT)} ft`)
     + (e.g.n ? row('Replaces', `${e.g.n} building${e.g.n > 1 ? 's' : ''}${e.g.homes ? `, ${e.g.homes} home${e.g.homes > 1 ? 's' : ''}` : ''}`, 'o') : '')
-    + row('Car trips, busiest hour', `${sg > 0 ? '+' : ''}${num(sg)}`, 'o', 'From national averages, mostly for places where more people drive. The real number here is probably lower.')
+    + row('Car trips, busiest hour', `${sg > 0 ? '+' : ''}${num(sg)}`, 'o', 'National averages, cut to the share of people who would drive from here.')
+    + row('How people travel', `${rest(e.mix)} drive`, 'o', `${pct(e.mix.walk)} walk, ${pct(e.mix.bus)} take the bus, ${pct(e.mix.bike)} bike. From distances to real homes and jobs, matched to how Greater Portland commutes.`)
     + row('Cars needing a space', `${num(Math.round(Math.max(e.night, e.day)))} ${e.when === 21 ? 'at night' : 'at midday'}`, 'g', `${b.spaces ? `${num(b.spaces)} fit on site. ` : ''}${e.over >= 1 ? `${num(c.take)} would park on the street.${c.none > 0 ? ` ${num(c.none)} would find no space within a 5-minute walk.` : ''}` : 'All of them fit on site.'}${e.lost ? ` It removes about ${num(e.lost)} parking spaces.` : ''}`)
     + (c.all ? row('Street parking nearby', `${pc(c.before)}% → ${pc(c.before + c.take)}% full`, 'o', `${num(c.all)} spaces within a 5-minute walk, at ${e.when === 21 ? '9 PM' : 'noon'}`) : row('Street parking nearby', 'None mapped', '', ''))
     + (p[8] + p[9] ? row('Property value', `${money(e.lo)} to ${money(e.hi)}`, 'g', `${money(e.now)} today. The range is the middle half of ${num(e.v.n)} similar lots on the peninsula. New buildings are often worth more.`)
@@ -148,8 +172,8 @@ function numbers() {
 
 // ---------------------------------------------------------------- links
 
-const link = () => plans.length ? 'b=' + plans.map(b => encodeURIComponent(pack(b, tidyId(b.p)))).join('!') : '';
-function save() { if (location.hash === '#shot') return; history.replaceState(null, '', plans.length ? '#' + link() : location.pathname + location.search); }
+const link = () => [plans.length && 'b=' + plans.map(b => encodeURIComponent(pack(b, tidyId(b.p)))).join('!'), shift && 's=' + shift].filter(Boolean).join('&');
+function save() { if (location.hash === '#shot') return; history.replaceState(null, '', link() ? '#' + link() : location.pathname + location.search); }
 hooks.planLink = link; hooks.saveLink = save; hooks.planAt = p => p >= 0 ? planOn(p) : null;
 export function read(hash) {
   const text = /[#&]b=([^&]*)/.exec(hash)?.[1]; if (!text) return []; const ids = new Map(parcels.map((_, i) => [tidyId(i), i])), out = [];
@@ -160,7 +184,8 @@ export function read(hash) {
   }
   return out;
 }
+const readShift = hash => clamp(Number(/[#&]s=(\d{1,2})(?:&|$)/.exec(hash)?.[1]) || 0, 0, 50);
 export function open() {
-  const list = read(location.hash); if (!list.length) return; plans.splice(0, plans.length, ...list); draw(); park(); hooks.changed?.(); hooks.recalc?.(); if (!small) toggle('plan'); S.want = 'diff'; select({ kind: 'lot', p: list[0].p, b: -1 }, true); see(list[0]);
+  const list = read(location.hash); shift = readShift(location.hash); if (!list.length) { if (shift) { S.want = 'diff'; hooks.recalc?.(); } return; } plans.splice(0, plans.length, ...list); draw(); park(); hooks.changed?.(); hooks.recalc?.(); if (!small) toggle('plan'); S.want = 'diff'; select({ kind: 'lot', p: list[0].p, b: -1 }, true); see(list[0]);
 }
-addEventListener('hashchange', () => { plans.length = 0; cur = null; const list = read(location.hash); if (list.length) open(); else { draw(); park(); hooks.changed?.(); hooks.recalc?.(); if (S.sel?.kind === 'lot') inspect(); } });
+addEventListener('hashchange', () => { plans.length = 0; cur = null; shift = 0; const list = read(location.hash); if (list.length || readShift(location.hash)) open(); if (!list.length) { draw(); park(); hooks.changed?.(); hooks.recalc?.(); if (S.sel?.kind === 'lot') inspect(); } });

@@ -157,7 +157,7 @@ function verdict(c, gameOn) {
   const s = c.secs, busy = c.up.length, quiet = c.down.length;
   if (s > 3) return ['more', s > 25 ? 'A lot more traffic' : 'More traffic'];
   if (s < -3) return ['less', 'Less traffic'];
-  if (!S.changes.size && busy) return ['more', 'A bit more traffic nearby'];
+  if (!S.changes.size && (busy || quiet)) return busy > quiet ? ['more', 'A bit more traffic nearby'] : ['less', 'Some streets get quieter'];
   return ['same', busy || quiet ? 'About the same overall, but it moves around' : 'No real change'];
 }
 function story() {
@@ -171,6 +171,7 @@ function story() {
   const c = compare(base, S.after), v = verdict(c, !!s), same = Math.abs(c.secs) < 3;
   if (s) out.push(`In ${PHASE[phase][2]}, about <b>${num(round(sims.c.here * (phase === 'arrive' ? ARRIVE : LEAVE)))} extra cars</b> ${phase === 'arrive' ? 'head for' : 'leave'} ${esc(sims.c.v.name)}.`);
   const built = hooks.plans?.().reduce((t, l) => t + l.trips, 0) || 0; if (!s && Math.abs(built) >= 1) out.push(`New buildings ${built > 0 ? 'add' : 'remove'} about <b>${num(Math.round(Math.abs(built)))} car trips</b> in the busiest hour.`);
+  const cut = hooks.shift?.cut() || 0; if (!s && cut) out.push(`About <b>${num(round(cut))} short drives</b> become walks, bike rides or bus trips.`);
   if (!same) out.push(`An ordinary trip takes about ${secsText(c.secs)} ${c.secs > 0 ? 'longer' : 'less'}.`);
   else if (s) out.push('Away from the stadium, an ordinary trip takes about as long as usual.');
   else if (c.up.length || c.down.length) out.push(S.changes.size ? 'Drivers find other ways around, so the average trip takes about as long as before.' : 'The average trip takes about as long as before.');
@@ -200,9 +201,9 @@ const PRE = [
   ['Close Exchange Street', 'An Old Port block for walking only', e => e.n === 'Exchange St', 'closed', 'Exchange St closed'],
 ];
 export function panel() {
-  const box = $('#planbody'), mine = hooks.plans?.() || [], n = S.labels.length + mine.length + (game ? 1 : 0);
+  const box = $('#planbody'), mine = hooks.plans?.() || [], switched = hooks.shift?.get() || 0, n = S.labels.length + mine.length + (switched ? 1 : 0) + (game ? 1 : 0);
   $('#count').textContent = n || ''; $('#count').hidden = !n;
-  const busy = ((S.changes.size || mine.length) && !peakAfter) || (game && !sims.arrive), t = !busy && story();
+  const busy = ((S.changes.size || mine.length || switched) && !peakAfter) || (game && !sims.arrive), t = !busy && story();
   const seg = (attr, list, on) => `<div class="seg" role="group">${list.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>`;
   const bar = (o, top) => `<li><button data-street="${o.i}"><span>${esc(o.n)}</span><i><u class="${o.d > 0 ? 'up' : 'dn'}" style="width:${Math.max(4, Math.abs(o.d) / top * 100)}%"></u></i><b>${num(round(Math.abs(o.d)))} ${o.d > 0 ? 'more' : 'fewer'}</b></button></li>`;
   const c = t?.c, top = c ? Math.max(1, c.up[0]?.d || 0, -(c.down[0]?.d || 0)) : 1;
@@ -219,10 +220,11 @@ export function panel() {
     ${game ? `${busy ? '' : versus()}<label class="rng">Fans who come by car <b>${Math.round(share * 100)}%</b><input type="range" id="share" min="20" max="95" step="5" value="${Math.round(share * 100)}"></label>
       <p class="note">${game === 'fitz' ? 'A sold-out game as things are today, with 6,240 fans.' : 'A full house of 10,000 at the proposed stadium. On days without a game, a stadium adds almost no cars.'} ${VENUES[game].where} Nobody has published how many fans drive, so that slider is a guess. Backups at lights and crowds crossing streets aren't modeled, so real delays could be longer.</p>`
       : `${pick}${S.labels.length ? '' : '<p class="lead">Compare a normal night with a game today, or at the proposed stadium.</p>'}`}
-    ${S.labels.length ? '' : `<h3>New buildings</h3><p class="lead">Click any lot, then “Put a building here”.</p><h3>Street changes</h3><p class="lead">Pick one, or click any street.</p><ul class="pre">${PRE.map((p, i) => `<li><button data-pre="${i}"><strong>${p[0]}</strong><span>${p[1]}</span></button></li>`).join('')}</ul>`}
-    ${S.after ? `<p class="note"><strong>An estimate, not a forecast.</strong> It assumes people still make the same trips by car and take the quickest way.${mine.length ? ' New buildings add trips at national average rates.' : ''}</p>` : ''}`;
+    ${S.labels.length ? '' : `<h3>New buildings</h3><p class="lead">Click any lot, then “Put a building here”.</p><h3>Short drives</h3><label class="rng">Drives under a mile that switch to walking, biking or the bus <b id="v-shift">${switched}%</b><input type="range" id="shift" min="0" max="50" step="5" value="${switched}"></label><p class="lead">About ${Math.round((hooks.shift?.share || 0) * 100)}% of busiest-hour drives in this model are that short.</p><h3>Street changes</h3><p class="lead">Pick one, or click any street.</p><ul class="pre">${PRE.map((p, i) => `<li><button data-pre="${i}"><strong>${p[0]}</strong><span>${p[1]}</span></button></li>`).join('')}</ul>`}
+    ${S.after ? `<p class="note"><strong>An estimate, not a forecast.</strong> It assumes ${switched ? 'everyone else still drives' : 'people still make the same trips by car'} and take${switched ? 's' : ''} the quickest way.${mine.length ? ' For new buildings, some people walk, bike or take the bus, at Census commuting rates.' : ''}</p>` : ''}`;
   const on = (q, f) => box.querySelectorAll(q).forEach(b => b.onclick = () => f(b));
   on('[data-pre]', b => { const p = PRE[b.dataset.pre]; S.want = 'diff'; change(net.edges.flatMap((e, i) => p[2](e) ? [i] : []), p[3], p[4]); setMode('traffic'); });
+  const sh = $('#shift'); if (sh) { sh.oninput = () => { $('#v-shift').textContent = sh.value + '%'; }; sh.onchange = () => { S.want = 'diff'; hooks.shift.set(+sh.value); }; }
   on('[data-plan]', b => mine[b.dataset.plan].open()); on('[data-unplan]', b => mine[b.dataset.unplan].remove());
   on('[data-rm]', b => { const l = S.labels[b.dataset.rm]; S.undo = (S.undo || []).concat([[new Map(S.changes), S.labels.slice()]]); l.ids.forEach(e => S.changes.delete(e)); S.labels = S.labels.filter(x => x !== l); S.want = S.view === 'diff' ? 'diff' : null; recalc(); });
   on('[data-view]', b => { S.view = b.dataset.view; if (S.mode !== 'traffic') setMode('traffic'); apply(); });
