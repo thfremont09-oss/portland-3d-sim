@@ -183,6 +183,14 @@ function extras(m, face, scan, mid, h, tilted, house) {
     const f0 = footprint(scan)[0]; if (scan[5].some(([, [q]]) => { const o = []; for (let i = 0; i < q.length; i += 4) o.push([scan[3] / 10 + q[i] / 100, scan[4] / 10 + q[i + 1] / 100]); return q[2] > hi[2] * .55 && inRing(o, x, z); }) && f0) box(m, x, y - 2.6, z, .75, 3.4, .95, BRICKS, FLUE, Math.atan2(f0[1][1] - f0[0][1], f0[1][0] - f0[0][0]));
   }
 }
+// A plain flat-roofed building with a real skin, for the building tool.
+export function blockOf(ring, y0, mid, top, floors, about, seed, net) {
+  const m = new Mesh3(), r = hash(seed + 1), k = look({ ...about, year: 2026, r1: r, r2: hash(seed * 3.7 + 9), r3: hash(seed * 1.9 + 4) }), faces = streetFinder(net), out = outward(ring) > 0 ? ring : ring.slice().reverse(), fh = (top - mid - .6) / floors;
+  const face = { k, r, fh, front: frontWall(ring, faces), faces, trim: true, eave: .1, drop: .3 };
+  out.forEach((a, i) => { const q = out[(i + 1) % out.length], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz), nx = dz / L, nz = -dx / L, tell = wallCode(face, a, q, nx, nz), v = (p, u, y) => m.v(p[0], y, p[1], nx, 0, nz, k.col, [u, y - mid, L, tell, [fh, top - mid, 0, -9]]), A = v(a, 0, y0), E = v(q, L, y0), C = v(q, L, top), D = v(a, 0, top); m.tri(A, D, C); m.tri(A, C, E); edgeTrim(m, face, a, q, top, top, nx, nz, L, k.flat); });
+  const at = out.map(p => m.v(p[0], top, p[1], 0, 1, 0, k.flat, ROOF.flat)); for (let i = 2; i < at.length; i++) m.tri(at[0], at[i], at[i - 1]);
+  return m.build(true);
+}
 function box(m, x, y, z, w, h, d, c, e, an = 0) {
   const C = Math.cos(an), S = Math.sin(an), X = [x - w / 2, x + w / 2], Z = [z - d / 2, z + d / 2], f = (n, q) => { const i = q.map(p => { const a = p[0] - x, b = p[2] - z; return m.v(x + a * C - b * S, p[1], z + a * S + b * C, n[0] * C - n[2] * S, n[1], n[0] * S + n[2] * C, c, e); }); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); };
   f([0, 1, 0], [[X[0], y + h, Z[0]], [X[0], y + h, Z[1]], [X[1], y + h, Z[1]], [X[1], y + h, Z[0]]]); f([1, 0, 0], [[X[1], y, Z[1]], [X[1], y, Z[0]], [X[1], y + h, Z[0]], [X[1], y + h, Z[1]]]); f([-1, 0, 0], [[X[0], y, Z[0]], [X[0], y, Z[1]], [X[0], y + h, Z[1]], [X[0], y + h, Z[0]]]);

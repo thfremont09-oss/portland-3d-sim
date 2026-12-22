@@ -72,7 +72,7 @@ function place(p, k = 0) { // k: 0 parked at the curb, 1 out in the lane
 for (const p of spots) p.car = null;
 
 export const closed = e => { const f = laneState(net.edges[e], S.changes.get(e)); return !f.f && !f.b; };
-const wants = (p, shut) => !shut && (p.rank < fullAt(p.g.area, S.hour) || !!hooks.gameParking?.(p, S.hour));
+const wants = (p, shut) => !shut && (p.rank < fullAt(p.g.area, S.hour) || !!hooks.gameParking?.(p, S.hour) || !!hooks.newParking?.(p, S.hour));
 const moving = new Set();
 export function settle() { // jump straight to the right number of parked cars, used when the clock is dragged
   for (const groups of byEdge.values()) {
