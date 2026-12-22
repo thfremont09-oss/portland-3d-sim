@@ -90,7 +90,7 @@ export class Walkers {
     }
     this.next = this.walks.findIndex(x => x.depart > clock); if (this.next < 0) this.next = this.walks.length;
   }
-  step(dt, cars) {
+  step(dt, cars, away) {
     if (!this.walks.length || !cars.sim) return; const clock = cars.sim.clock;
     if (this.at === undefined || Math.abs(wrap(clock - this.at + DAY / 2) - DAY / 2) > JUMP) this.sync(clock);
     else {
@@ -102,12 +102,14 @@ export class Walkers {
       p.still = false;
       for (let move = dt * PLANS.walkSpeed; move > 0;) {
         const l = this.w.links[p.walk.links[p.i]];
-        if (p.s === 0 && l.signal && !cars.crossing(l.node, this.angle(l, p.from))) { p.still = true; return true; }
+        if (p.s === 0 && l.kind === 'crossing' && (l.signal && !cars.crossing(l.node, this.angle(l, p.from)) || !away && !cars.sim.mayCross(l.node, l.street))) { p.still = true; return true; }
         const take = Math.min(move, l.length - p.s); p.s += take; p.gone += take; move -= take;
         if (p.s >= l.length - 1e-6) { p.from = l.from === p.from ? l.to : l.from; p.i++; p.s = 0; if (p.i >= p.walk.links.length) return false; }
       }
       return true;
     });
+    const on = new Map(); if (!away) for (const p of this.active) { const l = this.w.links[p.walk.links[p.i]]; if (l.kind === 'crossing' && p.s > 0) (on.get(l.node) || on.set(l.node, new Set()).get(l.node)).add(l.street); }
+    cars.sim.crosswalks = on;
   }
   angle(l, from) { const [a, b] = l.from === from ? [l.points[0], l.points.at(-1)] : [l.points.at(-1), l.points[0]]; return Math.atan2(b[1] - a[1], b[0] - a[0]); }
   spot(p) {

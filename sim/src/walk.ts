@@ -43,7 +43,7 @@ export function walkNet(nodes: Point[], streets: WalkStreet[], signals: number[]
   const deg = new Uint16Array(nodes.length), wide = new Float64Array(nodes.length);
   for (const e of streets) for (const n of [e.a, e.b]) { deg[n]!++; wide[n] = Math.max(wide[n]!, e.w); }
   const lit = new Set(signals), points: Point[] = [], links: WalkLink[] = [];
-  const arms = new Map<number, { right: number; left: number; angle: number }[]>();
+  const arms = new Map<number, { right: number; left: number; angle: number; street: number }[]>();
   const link = (from: number, to: number, kind: WalkLink['kind'], pts: Point[], extra: Partial<WalkLink> = {}) => links.push({ id: links.length, from, to, kind, length: lengthOf(pts), points: pts, ...extra });
   streets.forEach((e, i) => {
     if (!walkable(e) || e.a === e.b) return;
@@ -59,16 +59,16 @@ export function walkNet(nodes: Point[], streets: WalkStreet[], signals: number[]
       link(ends[`a${side}`]!, ends[`b${side}`]!, 'side', pts, { street: i });
     }
     const [a0, a1] = [e.P[0]!, e.P[1]!], [b0, b1] = [e.P[e.P.length - 1]!, e.P[e.P.length - 2]!];
-    (arms.get(e.a) ?? arms.set(e.a, []).get(e.a)!).push({ right: ends.aR!, left: ends.aL!, angle: Math.atan2(a1[1] - a0[1], a1[0] - a0[0]) });
-    (arms.get(e.b) ?? arms.set(e.b, []).get(e.b)!).push({ right: ends.bL!, left: ends.bR!, angle: Math.atan2(b1[1] - b0[1], b1[0] - b0[0]) });
+    (arms.get(e.a) ?? arms.set(e.a, []).get(e.a)!).push({ street: i, right: ends.aR!, left: ends.aL!, angle: Math.atan2(a1[1] - a0[1], a1[0] - a0[0]) });
+    (arms.get(e.b) ?? arms.set(e.b, []).get(e.b)!).push({ street: i, right: ends.bL!, left: ends.bR!, angle: Math.atan2(b1[1] - b0[1], b1[0] - b0[0]) });
   });
   for (const [node, list] of arms) {
     list.sort((p, q) => p.angle - q.angle);
-    if (list.length === 1) { const [x] = list; link(x!.right, x!.left, 'crossing', [points[x!.right]!, points[x!.left]!], { node }); continue; }
+    if (list.length === 1) { const [x] = list; link(x!.right, x!.left, 'crossing', [points[x!.right]!, points[x!.left]!], { node, street: x!.street }); continue; }
     list.forEach((x, k) => {
       const y = list[(k + 1) % list.length]!;
       link(x.right, y.left, 'corner', [points[x.right]!, points[y.left]!], { node });
-      if (list.length >= 3) link(x.right, x.left, 'crossing', [points[x.right]!, points[x.left]!], { node, ...(lit.has(node) ? { signal: true } : {}) });
+      if (list.length >= 3) link(x.right, x.left, 'crossing', [points[x.right]!, points[x.left]!], { node, street: x.street, ...(lit.has(node) ? { signal: true } : {}) });
     });
   }
   const out: number[][] = points.map(() => []);
