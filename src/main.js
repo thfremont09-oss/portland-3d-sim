@@ -194,4 +194,4 @@ window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, fram
 const ready = boot().catch(e => { console.error(e); $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; });
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };
-export { uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh };
+export { city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh };

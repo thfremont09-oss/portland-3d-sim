@@ -1,5 +1,5 @@
 // "See it from the sidewalk": the camera at eye height, on foot.
-import { S, T, net, B, parcels, cam, ctl, $, hooks, goTo, setMode, redraw, select, edgeAt, buildingAt, small } from './main.js';
+import { city, S, T, net, B, parcels, cam, ctl, $, hooks, goTo, setMode, redraw, select, edgeAt, buildingAt, small } from './main.js';
 import { inRing } from './city.js';
 import { spots } from './parking.js';
 import { spaces } from './lots.js';
@@ -19,8 +19,9 @@ const wet = (x, z) => T.h(x, z) < .4 && edgeAt(x, z, 3) < 0;
 export const free = (x, z) => ![[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].some(([a, b]) => solid(x + a, z + b)) && !wet(x, z);
 
 const HIGHWAY = /295|Ramp|Rinv|Rd Inv|Connector/i;
+const trunks = Array.from({ length: city.trees.length / 4 }, (_, i) => ({ x: city.trees[i * 4] / 10, z: city.trees[i * 4 + 1] / 10 }));
 export function spotFor(x, z, size) {            // the sidewalk with the clearest view of a place, far enough back to see it
-  const want = Math.max(16, size * .75 + 9), cars = [...spots, ...spaces].filter(q => Math.hypot(q.x - x, q.z - z) < 200); let best = null, top = 1e9;
+  const want = Math.max(16, size * .75 + 9), cars = [...spots, ...spaces, ...trunks].filter(q => Math.hypot(q.x - x, q.z - z) < 200); let best = null, top = 1e9;
   for (const e of net.edges) {
     if (HIGHWAY.test(e.n)) continue;
     for (let k = 1; k < e.P.length; k++) {
