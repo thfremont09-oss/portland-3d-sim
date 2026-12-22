@@ -170,7 +170,7 @@ function story() {
   }
   const c = compare(base, S.after), v = verdict(c, !!s), same = Math.abs(c.secs) < 3;
   if (s) out.push(`In ${PHASE[phase][2]}, about <b>${num(round(sims.c.here * (phase === 'arrive' ? ARRIVE : LEAVE)))} extra cars</b> ${phase === 'arrive' ? 'head for' : 'leave'} ${esc(sims.c.v.name)}.`);
-  const built = hooks.plans?.().reduce((t, l) => t + l.trips, 0) || 0; if (!s && Math.abs(built) >= 1) out.push(`New buildings ${built > 0 ? 'add' : 'remove'} about <b>${num(Math.round(Math.abs(built)))} car trips</b> in the busiest hour.`);
+  const built = hooks.plans?.().reduce((t, l) => t + l.trips, 0) || 0; if (!s && Math.abs(built) >= 1) out.push(`New buildings ${built > 0 ? 'add' : 'remove'} about <b>${num(Math.round(Math.abs(built)))} car trip${Math.round(Math.abs(built)) === 1 ? '' : 's'}</b> in the busiest hour.`);
   const cut = hooks.shift?.cut() || 0; if (!s && cut) out.push(`About <b>${num(round(cut))} short drives</b> become walks, bike rides or bus trips.`);
   if (!same) out.push(`An ordinary trip takes about ${secsText(c.secs)} ${c.secs > 0 ? 'longer' : 'less'}.`);
   else if (s) out.push('Away from the stadium, an ordinary trip takes about as long as usual.');
@@ -269,4 +269,4 @@ export function gameFrame() { // the clock moved into or out of game time
 }
 $('#wk').addEventListener('change', () => { if (game && sims.arrive) recalc(); });
 document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => S.after && panel()));
-export const peek = { compare, simulate, setGame, story, get sims() { return sims; } }; // for testing from the console
+export const peek = { compare, simulate, setGame, story, get game() { return game; }, get sims() { return sims; } }; // for testing from the console

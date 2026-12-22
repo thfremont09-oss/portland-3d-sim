@@ -173,7 +173,7 @@ function numbers() {
 // ---------------------------------------------------------------- links
 
 const link = () => [plans.length && 'b=' + plans.map(b => encodeURIComponent(pack(b, tidyId(b.p)))).join('!'), shift && 's=' + shift].filter(Boolean).join('&');
-function save() { if (location.hash === '#shot') return; history.replaceState(null, '', link() ? '#' + link() : location.pathname + location.search); }
+function save() { if (location.hash === '#shot' || S.story) return; history.replaceState(null, '', link() ? '#' + link() : location.pathname + location.search); }
 hooks.planLink = link; hooks.saveLink = save; hooks.planAt = p => p >= 0 ? planOn(p) : null;
 export function read(hash) {
   const text = /[#&]b=([^&]*)/.exec(hash)?.[1]; if (!text) return []; const ids = new Map(parcels.map((_, i) => [tidyId(i), i])), out = [];
@@ -184,6 +184,10 @@ export function read(hash) {
   }
   return out;
 }
+export { MIL };
+export const keep = () => ({ list: plans.map(b => ({ ...b })), shift });
+export function put(k) { plans.splice(0, plans.length, ...k.list.map(b => ({ ...b }))); shift = k.shift; cur = null; draw(); park(); hooks.changed?.(); }
+export const look = () => { const b = plans[0], e = effect(b); return { ...e, homes: homesIn(b), curb: curb(b, e) }; };
 const readShift = hash => clamp(Number(/[#&]s=(\d{1,2})(?:&|$)/.exec(hash)?.[1]) || 0, 0, 50);
 export function open() {
   const list = read(location.hash); shift = readShift(location.hash); if (!list.length) { if (shift) { S.want = 'diff'; hooks.recalc?.(); } return; } plans.splice(0, plans.length, ...list); draw(); park(); hooks.changed?.(); hooks.recalc?.(); if (!small) toggle('plan'); S.want = 'diff'; select({ kind: 'lot', p: list[0].p, b: -1 }, true); see(list[0]);
