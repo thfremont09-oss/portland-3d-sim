@@ -50,7 +50,7 @@ interface Due { id: number; kind: Kind; route: Edge[]; depart: number; due: numb
 
 const NO_STOPS: RouteStop[] = [];
 
-export const WAIT = { none: 0, clearing: -1, noRoom: -2 } as const;
+export const WAIT = { none: 0, clearing: -1, noRoom: -2, walkers: -3 } as const;
 
 export interface Crossing { id: number; node: number; from: number; to: number; lane: number; t: number }
 
@@ -74,6 +74,8 @@ const kindOf = (c: Car) => KINDS[c.kind];
 const lengthOf = (c: Car) => KINDS[c.kind].length;
 
 export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, commitDecel: 4, clearance: 1, zipperWait: 1, zipperSpeed: 5, foresee: 1.5 };
+
+export const WALKERS = { patience: 12, clear: 1, react: 0.7, decel: 2, creep: 2, link: 16 };
 
 export const LANES = {
   duration: 2.5, politeness: 0.3, threshold: 0.2, safeDecel: 4, mandatorySafeDecel: 6,
@@ -329,6 +331,7 @@ export class Sim {
     const list = this.lanesOf(c.route[c.idx]!)[c.lane]!;
     list.splice(list.indexOf(c), 1);
     this.byId.delete(id);
+    this.held.delete(id);
     this.timed.delete(c);
     this.count--;
     return c;
@@ -653,6 +656,41 @@ export class Sim {
     return (this.routerCache ??= new Router(this.net));
   }
 
+  crosswalks = new Map<number, Set<number>>();
+  private held = new Map<number, number>();
+
+  mayCross(node: number, base: number): boolean {
+    for (const k of this.occupied(node)) if (k.connector!.from.base === base || k.connector!.to.base === base) return false;
+    for (const to of this.net.out.get(node) ?? []) {
+      if (to.base === base && this.lanes.get(to.id)!.some((list) => list.length && list.at(-1)!.s - lengthOf(list.at(-1)!) < WALKERS.clear)) return false;
+    }
+    return !(this.net.into.get(node) ?? []).some((from) => this.coming(from, from, base, 0));
+  }
+
+  private coming(on: Edge, last: Edge, base: number, beyond: number): boolean {
+    for (const list of this.lanes.get(on.id)!) for (const c of list) {
+      const dist = on.length - c.s + beyond;
+      if (dist > YIELD.lookahead) break;
+      const at = c.route.indexOf(last, c.idx), to = c.route[at + 1];
+      if (at < 0 || at > c.idx + 2 || !to || (last.base !== base && to.base !== base)) continue;
+      if (c.v > 0.3 && c.v * WALKERS.react + (c.v * c.v) / (2 * WALKERS.decel) > dist) return true;
+      if (this.t - (this.held.get(c.id) ?? this.t) > WALKERS.patience) return true;
+    }
+    if (on !== last || on.length > WALKERS.link) return false;
+    return [...(this.net.into.get(on.from) ?? []), ...this.occupied(on.from)].some((e) => this.coming(e, last, base, on.length));
+  }
+
+  private walkersAhead(c: Car, from: Edge, to: Edge, node: number): boolean {
+    let a = from, b: Edge | undefined = to, n = node;
+    for (let k = c.idx + 2; b; k++) {
+      const on = this.crosswalks.get(n);
+      if (on && (on.has(a.base) || on.has(b.base))) return true;
+      if (b.length > WALKERS.link) return false;
+      a = b; n = b.to; b = c.route[k];
+    }
+    return false;
+  }
+
   private occupied(node: number): Edge[] {
     return (this.net.junctions.get(node) ?? []).filter((k) => this.lanes.get(k.id)?.[0]?.length);
   }
@@ -700,9 +738,12 @@ export class Sim {
           const conn = this.net.connector(from, c.lane, to);
           box ??= this.occupied(node);
           if (!this.roomAfter(conn, box, c)) { c.yield = true; c.waitingFor = WAIT.noRoom; continue; }
+          const committed = (c.v * c.v) / (2 * YIELD.commitDecel) > dist;
+          if (this.crosswalks.size && !(committed && c.v > WALKERS.creep) && this.walkersAhead(c, from, to, node)) { c.yield = true; c.waitingFor = WAIT.walkers; if (!this.held.has(c.id)) this.held.set(c.id, this.t); continue; }
+          this.held.delete(c.id);
           cands.push({
             c, conn, eta: dist / Math.max(c.v, 2),
-            committed: (c.v * c.v) / (2 * YIELD.commitDecel) > dist,
+            committed,
             rank: from.priority * 2 + (conn.connector!.turn === 'left' ? 0 : 1),
           });
         }
