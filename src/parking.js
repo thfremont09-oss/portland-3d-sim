@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { laneState } from './sim.js';
 import { rgb } from './city.js';
-import { bodyGeo, farGeo, vehicleMaterial } from './vehicles.js';
+import { bodyGeo, farGeo, vehicleMaterial, CLOSE } from './vehicles.js';
 import { Cars } from './cars.js';
-import { streets, S, hooks, ready, $, esc, num, small, row, ramp, net, cars, scene, paintRoads } from './main.js';
+import { streets, S, hooks, ready, $, esc, num, small, row, ramp, net, cars, scene, cam, paintRoads } from './main.js';
 
 export const load = f => fetch('data/' + f).then(r => { if (!r.ok) throw Error(f + ' ' + r.status); return r.json(); });
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -59,8 +59,15 @@ class Lot {
   set visible(v) { for (const m of this.meshes) m.visible = v; }
 }
 export const NEAR = small ? 160 : 380;           // metres: past this, parked cars switch to the simple shape
-export const parkedGeo = bodyGeo(false), parkedFar = farGeo(), parkedMat = vehicleMaterial();
-const parked = new Lot(parkedGeo, parkedMat, spots.length);
+export const parkedGeo = bodyGeo(false), parkedFar = farGeo(), eye = { value: new THREE.Vector3(1e9, 0, 0) }, parkedMat = vehicleMaterial(null, small ? null : eye), fleets = [];
+const parked = new Lot(parkedGeo, parkedMat, spots.length); fleets.push(parked.meshes);
+const detailed = small ? [] : bodyGeo(true).map(g => { const m = new THREE.InstancedMesh(g, vehicleMaterial(), 160); m.setColorAt(0, new THREE.Color()); m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene.add(m); return m; });
+let since = 0;
+function detail(dt, show) {
+  if (!detailed.length || (since += dt) < .25 && eye.value.distanceToSquared(cam.position) < 4) return; since = 0; eye.value.copy(cam.position); for (const m of detailed) m.count = 0; if (!show) return; const { x, y, z } = cam.position;
+  for (const list of fleets) list.forEach((m, b) => { if (!m.visible) return; const A = m.instanceMatrix.array, d = detailed[m.body ?? b]; for (let i = 0; i < m.count && d.count < 160; i++) { const o = i * 16; if ((A[o + 12] - x) ** 2 + (A[o + 13] - y) ** 2 + (A[o + 14] - z) ** 2 >= CLOSE * CLOSE) continue; const n = d.count++; d.instanceMatrix.array.set(A.subarray(o, o + 16), n * 16); d.instanceColor.array.set(m.instanceColor.array.subarray(i * 3, i * 3 + 3), n * 3); } });
+  for (const m of detailed) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+}
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), Z = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), NOSE = new THREE.Vector3(0, 0, 1), TIP = new THREE.Quaternion();
 function place(p, k = 0) { // k: 0 parked at the curb, 1 out in the lane
   if (!p.car) { parked.free(p); return; }
@@ -110,7 +117,7 @@ function arrive(p) {
 let lastHour = -9, lastWeekend, tick = 0, cursor = 0;
 export function parkingFrame(dt, dist) {
   const show = /model|traffic|parking/.test(S.mode) && dist < 3600;
-  parked.visible = show; parked.near(dist < NEAR);
+  parked.visible = show; parked.near(dist < NEAR); detail(dt, show);
   const jump = Math.abs(S.hour - lastHour), far = Math.min(jump, 24 - jump) > .12 || lastWeekend !== S.weekend;
   lastHour = S.hour; lastWeekend = S.weekend;
   if (far || !S.live) { if (far) { settle(); afterParking(); } return; }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 export const sky = { aHor: { value: new THREE.Color() }, aZen: { value: new THREE.Color() }, aGlow: { value: new THREE.Color() }, aSun: { value: new THREE.Vector3(0, 1, 0) }, aGround: { value: new THREE.Color() } };
-const SKY = `uniform vec3 aHor,aZen,aGlow,aSun,aGround;
+export const SKY = `uniform vec3 aHor,aZen,aGlow,aSun,aGround;
 vec3 skyAt(vec3 d){ float h=max(d.y,0.),m=max(dot(d,aSun),0.); vec3 c=mix(aHor,aZen,1.-exp(-h*4.2)); return c+aGlow*(pow(m,5.)*.3+pow(m,48.)*.55)*exp(-h*1.4); }`;
 const TINTS = [
   [-14, '#0d1628', '#050a16', '#000000', '#0b1018'], [-7, '#333e5c', '#0f1a36', '#22181c', '#141826'], [-2, '#a59299', '#3a5078', '#4a2a18', '#2a2a30'], [2, '#e8b48c', '#4f6f98', '#9a5426', '#54483c'],
@@ -12,9 +12,12 @@ export function setSky(altitude, dir) {
   let i = 0; while (i < TINTS.length - 2 && altitude > TINTS[i + 1][0]) i++; const [a, A] = TINTS[i], [b, B] = TINTS[i + 1], t = Math.min(1, Math.max(0, (altitude - a) / (b - a)));
   [sky.aHor, sky.aZen, sky.aGlow, sky.aGround].forEach((u, k) => u.value.lerpColors(A[k], B[k], t)); sky.aSun.value.copy(dir);
 }
-const dome = env => new THREE.ShaderMaterial({ side: 1, depthWrite: false, fog: false, toneMapped: !env, uniforms: sky, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `varying vec3 d;${SKY}\nvoid main(){ vec3 n=normalize(d),c=skyAt(n); ${env ? 'c=mix(c,vec3(dot(c,vec3(.3,.5,.2))),.62)*vec3(1.03,1.,.99);c=mix(c,aGround,smoothstep(.02,-.12,n.y));' : 'c+=aGlow*6.*smoothstep(.99985,.99993,dot(n,aSun))*step(0.,n.y);'} gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
-export const makeSky = () => { const m = new THREE.Mesh(new THREE.SphereGeometry(13000, 32, 20), dome(false)); m.renderOrder = -1; m.frustumCulled = false; return m; };
+const CLOUD = `uniform float uT;float ch(vec2 p){p=fract(p*vec2(.1031,.1030)+.17);p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13+p.y);}
+float cn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ch(i),ch(i+vec2(1,0)),f.x),mix(ch(i+vec2(0,1)),ch(i+vec2(1,1)),f.x),f.y);}
+float cf(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*cn(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}`;
+const dome = (env, uni) => new THREE.ShaderMaterial({ side: 1, depthWrite: false, fog: false, toneMapped: !env, uniforms: env ? sky : { ...sky, uT: uni.time }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `varying vec3 d;${SKY}${env ? '' : CLOUD}\nvoid main(){ vec3 n=normalize(d),c=skyAt(n); ${env ? 'c=mix(c,vec3(dot(c,vec3(.3,.5,.2))),.62)*vec3(1.03,1.,.99);c=mix(c,aGround,smoothstep(.02,-.12,n.y));' : 'if(n.y>.0){ vec2 p=n.xz/(n.y+.16)*1.5+uT*.0016; float a=cf(p),b=cf(p+aSun.xz*.22/(n.y+.3)),k=smoothstep(.5,.72,a)*smoothstep(.01,.16,n.y); vec3 lit=mix(aHor*1.02,vec3(dot(aHor,vec3(.33)))*1.3+aGlow*1.4,.7); c=mix(c,lit*mix(1.12,.74,smoothstep(.45,.78,b)),k*.85); } c+=aGlow*6.*smoothstep(.99985,.99993,dot(n,aSun))*step(0.,n.y);'} gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
+export const makeSky = uni => { const m = new THREE.Mesh(new THREE.SphereGeometry(13000, 32, 20), dome(false, uni)); m.renderOrder = -1; m.frustumCulled = false; return m; };
 
 export class SkyLight {                          // lights the city with the sky itself
   constructor(ren, scene) { this.gen = new THREE.PMREMGenerator(ren); this.scene = scene; this.room = new THREE.Scene(); this.room.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), dome(true))); this.at = null; }
@@ -50,7 +53,7 @@ void main(){
   vec3 c=texture2D(tMap,vUv).rgb; float z=raw(vUv);
   if(z<1.){
     vec3 v=viewAt(vUv),w=(view*vec4(v,1.)).xyz,d=normalize((view*vec4(v,0.)).xyz); float ao=texture2D(tAO,vUv).r;
-    c*=mix(vec3(1.),mix(vec3(.13,.145,.18),vec3(1.),ao),mix(.6,.85,look));
+    c*=mix(vec3(1.),mix(vec3(.2,.21,.235),vec3(1.),ao),mix(.6,.85,look));
     float x=max(0.,length(v)-range*1.02)/5600.,far=1.-exp(-x*x*1.8-x*.2*look),off=max(abs(w.x-frame.x)-frame.z,abs(w.z-frame.y)-frame.w);
     c=mix(c,skyAt(normalize(vec3(d.x,.004,d.z))),max(far,smoothstep(-160.,1500.,off)*.96));
   }
@@ -88,14 +91,35 @@ export class Finish {
 const NOISE = `float gh(vec2 p){p=fract(p*vec2(.1031,.1030)+.17);p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13+p.y);}
 float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y);}`;
 // Fine texture for pavement, concrete and grass, in place of flat paint. Hidden in the map-color views.
-export function surface(m, uni, bare, grain = .2) {
+const PAVE = `{
+#ifdef USE_COLOR
+vec3 pb=vColor.rgb;
+#else
+vec3 pb=diffuseColor.rgb;
+#endif
+float w=max(fwidth(vG.x),fwidth(vG.z)),near=1.-smoothstep(.018,.09,w),mid1=1.-smoothstep(.1,.5,w),rb=pb.r/max(pb.b,.001); vec2 p=mat2(0.664,-0.748,0.748,0.664)*vG.xz; float real=(1.-uP);
+#ifndef USE_COLOR
+if(rb>1.38)rb=1.4;
+#endif
+if(rb>2.6){ vec2 q=p/vec2(.1,.2); q.y+=.5*mod(floor(q.x),2.); vec2 i=floor(q),f=abs(fract(q)-.5); float j=max(smoothstep(.40,.47,f.x),smoothstep(.45,.485,f.y)); vec3 b=diffuseColor.rgb*mix(vec3(.62,.6,.66),vec3(1.3,1.12,1.),gh(i)); diffuseColor.rgb=mix(diffuseColor.rgb,mix(b,vec3(.2,.17,.14),j*.75),near*real); diffuseColor.rgb*=1.-.28*smoothstep(.5,.85,gn(vG.xz*.6))*real; gG=(vec2(gh(i),gh(i+7.))-.5)*.16*near+sign(fract(q)-.5)*j*.14*near; }
+
+#ifdef USE_COLOR
+else if(rb>1.42){ vec2 q=p/vec2(.15,.27); q.y+=.5*mod(floor(q.x),2.)+.2*gh(vec2(floor(q.x),3.)); vec2 i=floor(q),f=fract(q)-.5; float d=length(max(abs(f)-vec2(.28,.36),0.))*4.5; diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb*(.72+.6*gh(i)),vec3(.075,.068,.06),smoothstep(.35,.8,d)),mid1*real); gG=f*.75*near; }
+
+#endif
+else if(rb>1.02&&rb<1.38&&pb.r>.3&&pb.r+.02>pb.g){ vec2 q=p/1.52,f=abs(fract(q)-.5)*1.52; float j=smoothstep(.74,.755,max(f.x,f.y)); diffuseColor.rgb*=mix(1.,(1.-.5*j)*(.9+.2*gh(floor(q)))*(.93+.14*gh(floor(vG.xz*90.))),near*real)*(1.-.2*smoothstep(.5,.8,gn(vG.xz*.8))*real); }
+else if(rb<1.){ float sp=gh(floor(vG.xz*70.)),c1=abs(gn(vG.xz*.55+gn(vG.xz*2.3)*.5)-.5),c2=abs(gn(vG.xz*1.3+9.+gn(vG.xz*4.)*.4)-.5),worn=smoothstep(.45,.7,gn(vG.xz*.05)); vec2 pc=floor(p/vec2(3.1,7.3)); float patch1=step(.86,gh(pc)); float crack=max(smoothstep(.007,.002,c1)*smoothstep(.5,.62,gn(vG.xz*.035+4.)),smoothstep(.006,.001,c2)*worn)*(1.-patch1);
+diffuseColor.rgb*=mix(1.,(.8+.4*sp),near*real)*mix(1.,(1.-.2*patch1)*(.9+.2*gn(vG.xz*.21)),real); diffuseColor.rgb*=1.-.38*crack*mid1*real; gG=(vec2(sp,gh(floor(vG.xz*70.)+5.))-.5)*.22*near; } gG*=real*(1.-uS); }
+`;
+export function surface(m, uni, bare, grain = .2, pave = false) {
+  m.customProgramCacheKey = () => `surface ${bare} ${grain} ${pave}`;
   m.onBeforeCompile = s => {
     s.uniforms.uS = uni.snow; s.uniforms.uP = uni.plan; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vG;uniform float uS,uP;${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vG;uniform float uS,uP;vec2 gG=vec2(0.);${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>
 { float f=max(fwidth(vG.x),fwidth(vG.z)),fine=1.-smoothstep(.06,.4,f),mid=1.-smoothstep(.4,2.5,f),grass=smoothstep(.02,.12,diffuseColor.g-max(diffuseColor.r,diffuseColor.b));
   float t=(gn(vG.xz*.055)-.5)*.8+(gn(vG.xz*.42)-.5)*.6*mid+(gn(vG.xz*mix(9.,5.,grass))-.5)*.9*fine;
-  diffuseColor.rgb*=1.+t*(${grain.toFixed(2)}+grass*.3)*(1.-uP); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.16,1.04,.72),grass*gn(vG.xz*.03+7.)*.55*(1.-uP)); }
-diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.89,.92),uS*${(1 - bare).toFixed(2)}*.82);`);
+  diffuseColor.rgb*=1.+t*(${grain.toFixed(2)}+grass*.3)*(1.-uP); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.16,1.04,.72),grass*gn(vG.xz*.03+7.)*.55*(1.-uP)); float gl=dot(diffuseColor.rgb,vec3(.3,.6,.1)); diffuseColor.rgb=mix(diffuseColor.rgb,gl*vec3(.92,.98,.5)*mix(.62,.82,gn(vG.xz*.4)),grass*.72*(1.-uP)); }
+${pave ? pave === 'lot' ? PAVE.replace('rb>1.42', 'rb>9.') : PAVE : ''}diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.89,.92),uS*${(1 - bare).toFixed(2)}*.82);`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+(viewMatrix*vec4(gG.x,0.,gG.y,0.)).xyz);');
   };
 }
 // Leaf clumps, dappling and ragged edges on the tree inventory's trees, plus a light sway.

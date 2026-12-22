@@ -11,7 +11,7 @@ const PANTS = ['#2b3a55', '#23262b', '#6f6350', '#4a4f57', '#8a8272', '#39465e']
 const BODY = 0, SKINNED = 1, HAIRY = 2, LEG = 3, SHOE = 4, LONG = 5, BAG = 6, STRIDE = 1.45;
 const pick = (k, n, salt) => Math.floor(((k * .754877 + salt) % 1) * n);
 const rgbs = list => list.map(c => new THREE.Color(c));
-const MAX = 9000, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
+const MAX = 9000, CLOSE = 220, FACE = 34, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
 
 function figure(far) {
@@ -29,6 +29,20 @@ function figure(far) {
     add(tube(.085, .055, .82, 7, 2), LEG, 0, .47, side * .088, side); add(new THREE.BoxGeometry(.25, .08, .095), SHOE, .045, .04, side * .088, side);
     add(tube(.055, .042, .52, 6), BODY, 0, 1.16, side * .245, -side * 2); if (!far) add(new THREE.SphereGeometry(.045, 5, 4), SKINNED, 0, .87, side * .245, -side * 2);
   }
+  return mergeGeometries(parts);
+}
+function closeUp() {                             // the same person with a shaped body and a face, for anyone near the camera
+  const parts = [], add = (g, part, swing = 0) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const n = g.attributes.position.count; g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('swing', new THREE.BufferAttribute(new Float32Array(n).fill(swing), 1)); parts.push(g); };
+  const lathe = (P, seg, sx, sz) => { const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r, y)), seg); g.scale(sx, 1, sz); g.computeVertexNormals(); return g; }, ball = (r, x, y, z, a, b, c, seg = 10) => new THREE.SphereGeometry(r, seg, Math.max(5, seg * .7 | 0)).scale(a, b, c).translate(x, y, z);
+  const tube = (P, seg = 9) => { const c = new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(p[0], p[1], p[2]))), g = new THREE.TubeGeometry(c, 8, 1, seg, false), q = g.attributes.position, n = seg + 1; for (let i = 0; i <= 8; i++) { const o = c.getPointAt(i / 8), t = i / 8 * (P.length - 1), k = Math.min(P.length - 2, t | 0), r = P[k][3] + (P[k + 1][3] - P[k][3]) * (t - k); for (let j = 0; j < n; j++) { const v = i * n + j; q.setXYZ(v, o.x + (q.getX(v) - o.x) * r, o.y + (q.getY(v) - o.y) * r, o.z + (q.getZ(v) - o.z) * r); } } return g; };
+  add(lathe([[.13, .845], [.158, .835], [.16, .9], [.14, 1.02], [.15, 1.14], [.168, 1.27], [.165, 1.36], [.125, 1.425], [.06, 1.46], [.056, 1.485]], 16, .68, 1.12), BODY); add(lathe([[.001, .76], [.115, .78], [.138, .85], [.13, .93]], 14, .7, 1.1), LEG);
+  add(lathe([[.05, 1.44], [.046, 1.5], [.05, 1.56]], 10, 1, 1), SKINNED); add(ball(.1, .006, 1.655, 0, .98, 1.22, .8, 16), SKINNED); add(ball(.06, .036, 1.585, 0, .95, .75, .85), SKINNED); add(ball(.016, .108, 1.645, 0, 1, 1.5, .8, 6), SKINNED);
+  for (const s of [-1, 1]) {
+    add(ball(.02, .0, 1.65, s * .08, .7, 1.3, .5, 6), SKINNED); add(ball(.0095, .093, 1.672, s * .031, .6, 1, 1.35, 6), SHOE); add(new THREE.BoxGeometry(.008, .007, .032).translate(.097, 1.695, s * .032), HAIRY);
+    add(ball(.066, 0, 1.375, s * .178, .95, .85, 1, 9), BODY, -s * 2); add(tube([[0, 1.385, s * .19, .054], [-.012, 1.24, s * .225, .05], [0, 1.1, s * .238, .042], [.045, .98, s * .236, .037], [.09, .885, s * .226, .031]]), BODY, -s * 2); add(ball(.04, .105, .845, s * .224, .75, 1.35, .5, 8), SKINNED, -s * 2);
+    add(tube([[0, .9, s * .078, .09], [.008, .72, s * .086, .08], [.012, .5, s * .09, .061], [-.008, .3, s * .092, .056], [0, .08, s * .092, .047]], 10), LEG, s); add(ball(.1, .055, .045, s * .092, 1.42, .47, .5, 10), SHOE, s); add(new THREE.BoxGeometry(.27, .022, .092).translate(.055, .012, s * .092), SHOE, s);
+  }
+  add(new THREE.SphereGeometry(.108, 16, 9, 0, 6.2832, 0, 1.72).scale(1.02, 1.2, .86).rotateZ(.5).translate(-.012, 1.672, 0), HAIRY); add(ball(.095, -.045, 1.56, 0, .75, 1.75, .95, 10), LONG); add(ball(.12, -.17, 1.2, 0, .62, 1.55, 1.15, 10), BAG);
   return mergeGeometries(parts);
 }
 function cloth(shade, night) {
@@ -63,6 +77,7 @@ export class Walkers {
     this.T = T; this.active = []; this.stand = []; this.sets = {}; this.day = 'weekday'; this.season = 'fall'; this.walks = []; this.next = 0; this.at = undefined;
     const body = figure(false), each = n => new THREE.InstancedBufferAttribute(new Float32Array(MAX * n), n).setUsage(THREE.DynamicDrawUsage); this.look = each(4); this.gait = each(2); this.near = body; this.far = figure(true); for (const g of [this.near, this.far]) { g.setAttribute('look', this.look); g.setAttribute('gait', this.gait); }
     this.mesh = new THREE.InstancedMesh(body, cloth(false, night), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.customDepthMaterial = cloth(true, night); this.mesh.setColorAt(0, SHIRTS[0]); this.mesh.count = 0; scene.add(this.mesh);
+    const g = closeUp(), own = n => new THREE.InstancedBufferAttribute(new Float32Array(CLOSE * n), n).setUsage(THREE.DynamicDrawUsage); g.setAttribute('look', own(4)); g.setAttribute('gait', own(2)); this.close = new THREE.InstancedMesh(g, this.mesh.material, CLOSE); this.close.customDepthMaterial = this.mesh.customDepthMaterial; this.close.frustumCulled = false; this.close.castShadow = this.close.receiveShadow = true; this.close.setColorAt(0, SHIRTS[0]); this.close.count = 0; scene.add(this.close);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.size = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
   async plan(net, cars) {
@@ -167,15 +182,16 @@ export class Walkers {
       s -= d;
     }
   }
-  draw(dist, mode) {
-    const { mesh, m, q, v, size, up, T, look, gait } = this;
+  draw(dist, mode, eye) {
+    const { mesh, close, m, q, v, size, up, T } = this; close.count = 0;
     if (dist > SEEN || !/model/.test(mode)) { mesh.count = 0; return; }
-    mesh.geometry = dist > 160 ? this.far : this.near; let n = 0; const big = Math.min(2.6, Math.max(1, dist / 220));
+    mesh.geometry = dist > 160 ? this.far : this.near; const big = Math.min(2.6, Math.max(1, dist / 220)); mesh.count = 0;
+    const put = (who, beat, moving) => { const o = eye && close.count < CLOSE && v.distanceToSquared(eye) < FACE * FACE ? close : mesh; if (o.count >= MAX) return; const n = o.count++, w = .9 + who.look[3] * .06; size.set(big * who.tall * w, big * who.tall, big * who.tall * w); o.setMatrixAt(n, m.compose(v, q, size)); o.setColorAt(n, who.shirt); o.geometry.attributes.look.set(who.look, n * 4); o.geometry.attributes.gait.setXY(n, beat, moving); };
     for (const p of this.active) {
-      if (n >= MAX) break; const at = this.spot(p); if (!at) continue; const [x, z, h, road] = at;
-      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); size.setScalar(big * p.who.tall); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.who.shirt); look.set(p.who.look, n * 4); gait.setXY(n, p.gone / STRIDE * 6.2832 % 6.2832, p.still ? 0 : 1); n++;
+      const at = this.spot(p); if (!at) continue; const [x, z, h, road] = at;
+      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); put(p.who, p.gone / STRIDE * 6.2832 % 6.2832, p.still ? 0 : 1);
     }
-    for (const p of this.stand) { if (n >= MAX) break; v.set(p.x, p.y, p.z); q.setFromAxisAngle(up, -p.h); size.setScalar(big * p.who.tall); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.who.shirt); look.set(p.who.look, n * 4); gait.setXY(n, 0, 0); n++; }
-    mesh.count = n; mesh.instanceMatrix.needsUpdate = look.needsUpdate = gait.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const p of this.stand) { v.set(p.x, p.y, p.z); q.setFromAxisAngle(up, -p.h); put(p.who, 0, 0); }
+    for (const o of [mesh, close]) for (const b of [o.instanceMatrix, o.instanceColor, o.geometry.attributes.look, o.geometry.attributes.gait]) b.needsUpdate = true;
   }
 }

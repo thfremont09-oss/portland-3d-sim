@@ -6,7 +6,7 @@ import { lay, stripe } from './draw.js';
 import { Cars } from './cars.js';
 import { useGroup } from './rules.js';
 import { S, hooks, ready, T, scene, parcels, parcelAt, small, row, num, uni, snowy } from './main.js';
-import { load, parkedGeo, parkedFar, parkedMat, NEAR, hash } from './parking.js';
+import { load, fleets, parkedGeo, parkedFar, parkedMat, NEAR, hash } from './parking.js';
 
 const data = await load('lots.json');
 await ready;
@@ -34,10 +34,10 @@ for (const [paint, x10, z10, wx, wz, deg, n, dep, head] of data.rows) {
   }
 }
 const mesh = (b, mat) => { const m = new THREE.Mesh(b.build(), mat); m.receiveShadow = true; group.add(m); return m; };
-const tar = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), pale = new THREE.MeshStandardMaterial({ color: '#b2b8b8', roughness: .95 }); snowy(tar, .6);
+const tar = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), pale = new THREE.MeshStandardMaterial({ color: '#b2b8b8', roughness: .95 }); snowy(tar, .6, .2, 'lot');
 const surface = mesh(ground, tar), marks = mesh(lines, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
 for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.setColorAt(0, new THREE.Color()); if (all.length) group.add(m); return m; }).filter(m => m.all.length);
-scene.add(group);
+scene.add(group); for (const c of cells.values()) fleets.push(c.meshes);
 
 const level = s => share(s.home ? HOME : WORK, S.hour) * (S.weekend && !s.home ? .72 : 1);
 let was = '', now = null;
