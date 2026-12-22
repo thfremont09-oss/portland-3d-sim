@@ -8,6 +8,7 @@ import * as live from './live.js';
 import * as build from './build.js';
 import * as foot from './foot.js';
 import * as stories from './stories.js';
+import * as sound from './sound.js';
 
 hooks.card = sel => {
   if (sel?.kind === 'lot' && sel.p >= 0) { planning.rulesCard(sel); planning.issueCard(sel); $('#info dl')?.insertAdjacentHTML('beforeend', lots.lotParking(sel.p)); build.card(sel); }
@@ -18,9 +19,10 @@ hooks.card = sel => {
 };
 hooks.legend = mode => mode === 'heights' ? planning.heightLegend() : parking.parkingLegend();
 hooks.changed = () => { parking.settle(); parking.afterParking(); };
-hooks.frame = (dt, dist) => { games.gameFrame(); parking.parkingFrame(dt, dist); planning.pinFrame(); build.gripFrame(); lots.lotsFrame(dist, cam.position); };
+hooks.frame = (dt, dist) => { games.gameFrame(); parking.parkingFrame(dt, dist); planning.pinFrame(); build.gripFrame(); lots.lotsFrame(dist, cam.position); sound.tick(dt, dist); };
 hooks.ghosts = () => lots.fillLots();
 $('#info').addEventListener('change', e => { if (e.target.id === 'whole') $('#parkhere').innerHTML = parking.streetParking(S.sel.e); });
 
+hooks.walkers = () => window.twin.walkers;
 parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open();
-Object.assign(window.twin, { build, foot, stories, lots, parking, planning, games: games.peek });
+Object.assign(window.twin, { build, foot, stories, sound, lots, parking, planning, games: games.peek });

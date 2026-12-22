@@ -41,6 +41,8 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/foot.js`: "See it from the sidewalk". Eye-level camera, walking, and view links (`#v=...`, which can follow `#b=...&`)
 - `src/travel.js` and `public/data/travel.json`: who drives, walks, bikes or takes the bus to a new building, fitted by `scripts/travel.py` to Census job locations and commuting data
 - `src/stories.js`: guided stories ("Take a tour"). Each step sets the whole city to one state, and its numbers are read from the model, never typed in. Links are `#t=story~step`. Leaving puts back what the person had
+- `sim/src/crowd.ts`: people going to restaurants, bars, shops and shows by day and hour, and the crowds at their doors. Places and posted hours are in `public/data/venues.json`, made by `scripts/venues.py` from OpenStreetMap. Don't add Google or Yelp listings: their terms don't allow it
+- `src/sound.js`: street sound, made in the browser from what is near the camera. No recordings
 - `src/looks.js`: what each building is made of. Picks wall material, period and window style from the assessor's year built, use and floor count. `FACTS` holds published wall materials for landmarks, with sources; the lot card shows them. Add to it only with a source.
 - `src/light.js`: sky, sun color, haze, contact shadows, glow, water, and the grain on pavement, grass and leaves. For looks only: it never moves or adds anything.
 - `src/labels.js`: names on the map. Area positions are from OpenStreetMap (credit required), streets from the state's road records, landmarks from city lot records. Don't add a name without a source.

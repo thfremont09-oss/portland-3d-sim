@@ -4,13 +4,14 @@ import { DAY } from '../sim/src/engine.ts';
 import { dailyPlans, PLANS } from '../sim/src/plans.ts';
 import { decodePopulation } from '../sim/src/population.ts';
 import { walkNet } from '../sim/src/walk.ts';
+import { crowdInSteps, SEASONS } from '../sim/src/crowd.ts';
 
 const SHIRTS = ['#2f4f73', '#8d2f2b', '#4f6a58', '#c5cacc', '#33393d', '#b9a37c', '#6b4f7a', '#d9893a', '#e9ebea', '#1f2427'].map(c => new THREE.Color(c));
 const PANTS = ['#2b3a55', '#23262b', '#6f6350', '#4a4f57', '#8a8272', '#39465e'], HAIR = ['#1d1815', '#3b2619', '#6b4a2b', '#a98652', '#8d8b88', '#5a2f1c'], SKIN = ['#f0c9a8', '#dba884', '#b67d55', '#8a5a3a', '#5c3a26'];
 const BODY = 0, SKINNED = 1, HAIRY = 2, LEG = 3, SHOE = 4, LONG = 5, BAG = 6, STRIDE = 1.45;
 const pick = (k, n, salt) => Math.floor(((k * .754877 + salt) % 1) * n);
 const rgbs = list => list.map(c => new THREE.Color(c));
-const MAX = 6000, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
+const MAX = 9000, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
 
 function figure(far) {
@@ -30,10 +31,11 @@ function figure(far) {
   }
   return mergeGeometries(parts);
 }
-function cloth(shade) {
+function cloth(shade, night) {
   const m = shade ? new THREE.MeshDepthMaterial() : new THREE.MeshStandardMaterial({ roughness: .85 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { pants: { value: rgbs(PANTS) }, hairs: { value: rgbs(HAIR) }, skins: { value: rgbs(SKIN) } });
+    if (!shade) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float night;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (vColor.rgb * .8 + .06) * vec3(1., .78, .52) * night * .42;');
+    Object.assign(s.uniforms, { night, pants: { value: rgbs(PANTS) }, hairs: { value: rgbs(HAIR) }, skins: { value: rgbs(SKIN) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute float part, swing; attribute vec4 look; attribute vec2 gait; uniform vec3 pants[${PANTS.length}], hairs[${HAIR.length}], skins[${SKIN.length}];
       vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
@@ -57,26 +59,67 @@ function cloth(shade) {
 }
 
 export class Walkers {
-  constructor(scene, T) {
-    this.T = T; this.active = []; this.walks = []; this.next = 0; this.at = undefined;
+  constructor(scene, T, night) {
+    this.T = T; this.active = []; this.stand = []; this.sets = {}; this.day = 'weekday'; this.season = 'fall'; this.walks = []; this.next = 0; this.at = undefined;
     const body = figure(false), each = n => new THREE.InstancedBufferAttribute(new Float32Array(MAX * n), n).setUsage(THREE.DynamicDrawUsage); this.look = each(4); this.gait = each(2); this.near = body; this.far = figure(true); for (const g of [this.near, this.far]) { g.setAttribute('look', this.look); g.setAttribute('gait', this.gait); }
-    this.mesh = new THREE.InstancedMesh(body, cloth(), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.customDepthMaterial = cloth(true); this.mesh.setColorAt(0, SHIRTS[0]); this.mesh.count = 0; scene.add(this.mesh);
+    this.mesh = new THREE.InstancedMesh(body, cloth(false, night), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.customDepthMaterial = cloth(true, night); this.mesh.setColorAt(0, SHIRTS[0]); this.mesh.count = 0; scene.add(this.mesh);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.size = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
   async plan(net, cars) {
-    const [population, places] = await Promise.all(['population', 'places'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
-    this.w = walkNet(net.nodes.map(([x, z]) => [x / 10, z / 10]), net.edges, [...(cars.plans?.keys() ?? [])]);
+    const [population, places, venues] = await Promise.all(['population', 'places', 'venues'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
+    this.w = walkNet(net.nodes.map(([x, z]) => [x / 10, z / 10]), net.edges, [...(cars.plans?.keys() ?? [])]); this.clear(net);
     const plans = dailyPlans(decodePopulation(population, net.zones), places, cars.sim.net, this.w, net.zones.slice(0, net.gates), 7, (cars.transit?.where ?? []).filter(([x]) => Number.isFinite(x)));
-    this.walks = plans.walks.map((x, k) => ({ ...x, depart: wrap(x.depart), shirt: SHIRTS[k % SHIRTS.length], look: [pick(k, PANTS.length, .1), pick(k * 3, SKIN.length, .3), pick(k * 5, HAIR.length, .5), pick(k * 7, 4, .7)], tall: .92 + pick(k * 11, 16, .9) / 100, lane: ((k * .618034) % 1 - .5) * 1.4, start: this.startOf(x.links) })).sort((a, b) => a.depart - b.depart);
-    this.at = undefined;
+    this.work = plans.walks.map((x, k) => ({ ...x, k, depart: wrap(x.depart), skip: 0, start: this.startOf(x.links) }));
+    this.homes = net.zones.slice(net.gates).map(n => [net.nodes[n][0] / 10, net.nodes[n][1] / 10]); this.names = net.edges.map(e => e.n); this.rows = venues.venues; await this.use(this.day); this.sets.saturday ??= this.fill('saturday');
   }
+  clear(net) {                                   // where a street is narrower than recorded, move its sidewalk out of the buildings
+    this.moved = 0;
+    for (const l of this.w.links) {
+      if (l.kind !== 'side') continue; const mid = net.edges[l.street].P, half = net.edges[l.street].w / 2 + 1.1; let need = 0;
+      for (let s = 1; s < l.length; s += 3) {
+        const [x, z] = this.on(l.points, s); let best = 1e9, to; for (let k = 1; k < mid.length; k++) { const [ax, az] = mid[k - 1], dx = mid[k][0] - ax, dz = mid[k][1] - az, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), px = ax + dx * u, pz = az + dz * u, d = Math.hypot(px - x, pz - z); if (d < best) { best = d; to = [(px - x) / (d || 1), (pz - z) / (d || 1)]; } }
+        while (need < half - .6 && this.solid(x + to[0] * (need - .9), z + to[1] * (need - .9))) need += .3;
+      }
+      if (!need) continue; this.moved++; const n = l.points.length, shift = l.points.map((p, i) => { const a = l.points[Math.max(0, i - 1)], b = l.points[Math.min(n - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = -(b[1] - a[1]) / L, z = (b[0] - a[0]) / L, m = mid.reduce((c, q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < Math.hypot(c[0] - p[0], c[1] - p[1]) ? q : c), sign = (m[0] - p[0]) * x + (m[1] - p[1]) * z >= 0 ? 1 : -1; return [x * sign * need, z * sign * need]; });
+      l.points.forEach((p, i) => { p[0] += shift[i][0]; p[1] += shift[i][1]; });
+    }
+  }
+  async use(day) {
+    this.day = day; if (!this.rows) return; this.walks = []; this.active = []; this.stand = []; this.crowd = null;
+    const c = await (this.sets[day] ??= this.fill(day)); if (this.day === day) { this.crowd = c; this.walks = c.walks; this.at = undefined; }
+  }
+  async fill(day) {
+    const work = crowdInSteps(this.rows, this.w, this.homes, day, this.names); let r, t = performance.now();
+    const rest = async () => { if (performance.now() - t > 8) { await new Promise(go => setTimeout(go)); t = performance.now(); } };
+    while (!(r = work.next()).done) await rest();
+    const c = r.value, hours = Array.from({ length: 24 }, () => []); let k = 0;
+    for (const x of c.walks) { x.k = k++; x.depart = wrap(x.depart); hours[Math.floor(x.depart / 3600)].push(x); if (k % 2000 === 0) await rest(); }
+    if (day === 'weekday') for (const x of this.work) hours[Math.floor(x.depart / 3600)].push(x);
+    c.walks = []; for (const list of hours) { list.sort((a, b) => a.depart - b.depart); for (const x of list) c.walks.push(x); await rest(); }
+    c.stand = this.standers(c); return c;
+  }
+  standers(c) {
+    return c.venues.map((v, i) => {
+      const l = this.w.links[v.door.link], most = Math.ceil(Math.max(...Array.from({ length: 256 }, (_, h) => c.outside(i, (5 + h / 12) % 24)))), out = [];
+      for (let k = 0, g = 0; k < most; g++) {
+        const n = 2 + (i * 7 + g * 5) % 3, step = (g + 1 >> 1) * (g % 2 ? 1 : -1) * 1.9, at = Math.min(l.length - .4, Math.max(.4, v.door.s + step + ((i + g) * .37 % 1 - .5))), [x, z, h] = this.on(l.points, at), side = ((i * .31 + g * .618) % 1 - .5) * .7;
+        for (let j = 0; j < n && k < most; j++, k++) { const a = j / n * 6.2832 + i + g, r = n > 2 ? .5 : .38, px = x - Math.sin(h) * side + Math.cos(a) * r, pz = z + Math.cos(h) * side + Math.sin(a) * r; out.push({ x: px, z: pz, h: a + Math.PI, y: this.T.h(px, pz) + SIDEWALK, who: this.person(i * 97 + k) }); }
+      }
+      return out;
+    });
+  }
+  on(P, s) {
+    for (let k = 1; k < P.length; k++) { const a = P[k - 1], b = P[k], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (s <= d || k === P.length - 1) { const u = d ? Math.min(1, s / d) : 0; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, Math.atan2(b[1] - a[1], b[0] - a[0])]; } s -= d; }
+  }
+  person(k) { return { shirt: SHIRTS[k % SHIRTS.length], look: [pick(k, PANTS.length, .1), pick(k * 3, SKIN.length, .3), pick(k * 5, HAIR.length, .5), pick(k * 7, 4, .7)], tall: .92 + pick(k * 11, 16, .9) / 100 }; }
+  get people() { return this.active.length + this.stand.length; }
   startOf(links) {
     const a = this.w.links[links[0]], b = this.w.links[links[1]];
     return !b || a.to === b.from || a.to === b.to ? a.from : a.to;
   }
   place(walk, gone) {
-    const p = { walk, i: 0, s: 0, from: walk.start, gone };
-    for (let left = gone; p.i < walk.links.length; p.i++) {
+    const mate = walk.group === undefined ? 0 : walk.mate, p = { walk, who: this.person(walk.k), lane: walk.group === undefined ? ((walk.k * .618034) % 1 - .5) * 1.4 : ((walk.group * .618034) % 1 - .5) * .6 + (mate % 2 ? .4 : -.4), i: 0, s: 0, from: walk.start, gone: gone + walk.skip }; if (walk.group !== undefined && walk.rank > SEASONS[this.season]) return null;
+    for (let left = gone + walk.skip + (mate > 1 ? .9 : 0); p.i < walk.links.length; p.i++) {
       const l = this.w.links[walk.links[p.i]]; if (left < l.length) { p.s = left; return p; }
       left -= l.length; p.from = l.from === p.from ? l.to : l.from;
     }
@@ -91,7 +134,9 @@ export class Walkers {
     this.next = this.walks.findIndex(x => x.depart > clock); if (this.next < 0) this.next = this.walks.length;
   }
   step(dt, cars, away) {
-    if (!this.walks.length || !cars.sim) return; const clock = cars.sim.clock;
+    const day = away ? 'saturday' : 'weekday'; if (day !== this.day) this.use(day);
+    if (!this.crowd || !cars.sim) return; const clock = cars.sim.clock;
+    this.stand = this.crowd.stand.flatMap((list, i) => list.slice(0, Math.round(this.crowd.outside(i, clock / 3600) * SEASONS[this.season])));
     if (this.at === undefined || Math.abs(wrap(clock - this.at + DAY / 2) - DAY / 2) > JUMP) this.sync(clock);
     else {
       if (clock < this.at) this.next = 0;
@@ -102,13 +147,14 @@ export class Walkers {
       p.still = false;
       for (let move = dt * PLANS.walkSpeed; move > 0;) {
         const l = this.w.links[p.walk.links[p.i]];
-        if (p.s === 0 && l.kind === 'crossing' && (l.signal && !cars.crossing(l.node, this.angle(l, p.from)) || !away && !cars.sim.mayCross(l.node, l.street))) { p.still = true; return true; }
+        if (p.s === 0 && l.kind === 'crossing' && (l.signal && !cars.crossing(l.node, this.angle(l, p.from)) || !cars.sim.mayCross(l.node, l.street))) { p.still = true; return true; }
         const take = Math.min(move, l.length - p.s); p.s += take; p.gone += take; move -= take;
         if (p.s >= l.length - 1e-6) { p.from = l.from === p.from ? l.to : l.from; p.i++; p.s = 0; if (p.i >= p.walk.links.length) return false; }
+        if (p.gone >= p.walk.length + p.walk.skip) return false;
       }
       return true;
     });
-    const on = new Map(); if (!away) for (const p of this.active) { const l = this.w.links[p.walk.links[p.i]]; if (l.kind === 'crossing' && p.s > 0) (on.get(l.node) || on.set(l.node, new Set()).get(l.node)).add(l.street); }
+    const on = new Map(); for (const p of this.active) { const l = this.w.links[p.walk.links[p.i]]; if (l.kind === 'crossing' && p.s > 0) (on.get(l.node) || on.set(l.node, new Set()).get(l.node)).add(l.street); }
     cars.sim.crosswalks = on;
   }
   angle(l, from) { const [a, b] = l.from === from ? [l.points[0], l.points.at(-1)] : [l.points.at(-1), l.points[0]]; return Math.atan2(b[1] - a[1], b[0] - a[0]); }
@@ -117,18 +163,19 @@ export class Walkers {
     let s = p.s;
     for (let k = 1; k < P.length; k++) {
       const a = P[k - 1], b = P[k], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (s <= d || k === P.length - 1) { const u = d ? Math.min(1, s / d) : 0, o = d ? p.walk.lane / d : 0; return [a[0] + (b[0] - a[0]) * u - (b[1] - a[1]) * o, a[1] + (b[1] - a[1]) * u + (b[0] - a[0]) * o, Math.atan2(b[1] - a[1], b[0] - a[0]), l.kind === 'crossing']; }
+      if (s <= d || k === P.length - 1) { const u = d ? Math.min(1, s / d) : 0, o = d ? p.lane / d : 0; return [a[0] + (b[0] - a[0]) * u - (b[1] - a[1]) * o, a[1] + (b[1] - a[1]) * u + (b[0] - a[0]) * o, Math.atan2(b[1] - a[1], b[0] - a[0]), l.kind === 'crossing']; }
       s -= d;
     }
   }
-  draw(dist, mode, hidden) {
+  draw(dist, mode) {
     const { mesh, m, q, v, size, up, T, look, gait } = this;
-    if (hidden || dist > SEEN || !/model/.test(mode)) { mesh.count = 0; return; }
+    if (dist > SEEN || !/model/.test(mode)) { mesh.count = 0; return; }
     mesh.geometry = dist > 160 ? this.far : this.near; let n = 0; const big = Math.min(2.6, Math.max(1, dist / 220));
     for (const p of this.active) {
       if (n >= MAX) break; const at = this.spot(p); if (!at) continue; const [x, z, h, road] = at;
-      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); size.setScalar(big * p.walk.tall); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.walk.shirt); look.set(p.walk.look, n * 4); gait.setXY(n, p.gone / STRIDE * 6.2832 % 6.2832, p.still ? 0 : 1); n++;
+      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); size.setScalar(big * p.who.tall); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.who.shirt); look.set(p.who.look, n * 4); gait.setXY(n, p.gone / STRIDE * 6.2832 % 6.2832, p.still ? 0 : 1); n++;
     }
+    for (const p of this.stand) { if (n >= MAX) break; v.set(p.x, p.y, p.z); q.setFromAxisAngle(up, -p.h); size.setScalar(big * p.who.tall); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.who.shirt); look.set(p.who.look, n * 4); gait.setXY(n, 0, 0); n++; }
     mesh.count = n; mesh.instanceMatrix.needsUpdate = look.needsUpdate = gait.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 }

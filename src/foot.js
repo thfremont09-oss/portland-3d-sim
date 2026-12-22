@@ -58,6 +58,7 @@ hooks.foot = dt => {                             // moves the camera; returns th
   cam.position.set(me.x, me.y + KERB + EYE, me.z); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
   ctl.target.set(me.x - Math.sin(me.yaw) * 45, me.y, me.z - Math.cos(me.yaw) * 45); return FAR;
 };
+hooks.walking = () => held.has('on') || held.has('back');
 export const where = () => ({ ...me });
 
 // ---------------------------------------------------------------- controls
