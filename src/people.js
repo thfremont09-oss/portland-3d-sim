@@ -1,25 +1,73 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DAY } from '../sim/src/engine.ts';
 import { dailyPlans, PLANS } from '../sim/src/plans.ts';
 import { decodePopulation } from '../sim/src/population.ts';
 import { walkNet } from '../sim/src/walk.ts';
 
 const SHIRTS = ['#2f4f73', '#8d2f2b', '#4f6a58', '#c5cacc', '#33393d', '#b9a37c', '#6b4f7a', '#d9893a', '#e9ebea', '#1f2427'].map(c => new THREE.Color(c));
+const PANTS = ['#2b3a55', '#23262b', '#6f6350', '#4a4f57', '#8a8272', '#39465e'], HAIR = ['#1d1815', '#3b2619', '#6b4a2b', '#a98652', '#8d8b88', '#5a2f1c'], SKIN = ['#f0c9a8', '#dba884', '#b67d55', '#8a5a3a', '#5c3a26'];
+const BODY = 0, SKINNED = 1, HAIRY = 2, LEG = 3, SHOE = 4, LONG = 5, BAG = 6, STRIDE = 1.45;
+const pick = (k, n, salt) => Math.floor(((k * .754877 + salt) % 1) * n);
+const rgbs = list => list.map(c => new THREE.Color(c));
 const MAX = 6000, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
+
+function figure(far) {
+  const parts = [], add = (g, part, x, y, z, swing = 0) => {
+    g = g.toNonIndexed().translate(x, y, z); g.deleteAttribute('uv'); const n = g.attributes.position.count;
+    g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('swing', new THREE.BufferAttribute(new Float32Array(n).fill(swing), 1)); parts.push(g);
+  };
+  const tube = (top, low, h, seg = 7, rows = 1) => new THREE.CylinderGeometry(top, low, h, far ? 4 : seg, rows, far);
+  add(tube(.2, .155, .5, 8).scale(.64, 1, 1.08), BODY, 0, 1.17, 0); add(new THREE.SphereGeometry(.2, far ? 4 : 8, far ? 1 : 3, 0, 6.2832, 0, 1.5708).scale(.64, .4, 1.08), BODY, 0, 1.42, 0);
+  add(tube(.155, .15, .16, 8).scale(.7, 1, 1.05), LEG, 0, .88, 0);
+  add(tube(.05, .06, .1, 6), SKINNED, 0, 1.52, 0); add(new THREE.SphereGeometry(.105, far ? 5 : 9, far ? 4 : 7).scale(1, 1.2, .88), SKINNED, .01, 1.65, 0);
+  add(new THREE.SphereGeometry(.116, far ? 5 : 9, far ? 2 : 4, 0, 6.2832, 0, 1.6).scale(1, 1.15, .92).rotateZ(.32), HAIRY, -.008, 1.665, 0); add(tube(.09, .11, .24, 7).scale(.55, 1, 1), LONG, -.075, 1.56, 0);
+  add(new THREE.BoxGeometry(.13, .36, .27), BAG, -.18, 1.22, 0);
+  for (const side of [-1, 1]) {
+    add(tube(.085, .055, .82, 7, 2), LEG, 0, .47, side * .088, side); add(new THREE.BoxGeometry(.25, .08, .095), SHOE, .045, .04, side * .088, side);
+    add(tube(.055, .042, .52, 6), BODY, 0, 1.16, side * .245, -side * 2); if (!far) add(new THREE.SphereGeometry(.045, 5, 4), SKINNED, 0, .87, side * .245, -side * 2);
+  }
+  return mergeGeometries(parts);
+}
+function cloth(shade) {
+  const m = shade ? new THREE.MeshDepthMaterial() : new THREE.MeshStandardMaterial({ roughness: .85 });
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { pants: { value: rgbs(PANTS) }, hairs: { value: rgbs(HAIR) }, skins: { value: rgbs(SKIN) } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+      attribute float part, swing; attribute vec4 look; attribute vec2 gait; uniform vec3 pants[${PANTS.length}], hairs[${HAIR.length}], skins[${SKIN.length}];
+      vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
+      void pose(inout vec3 p, inout vec3 n) {
+        if (swing == 0.) return; float side = sign(swing), beat = gait.x + side * 1.5708;
+        if (abs(swing) < 1.5) {
+          float knee = -max(0., cos(beat)) * .75 * gait.y;
+          if (p.y < .46) { p.xy = turn(p.xy - vec2(0., .47), knee) + vec2(0., .47); n.xy = turn(n.xy, knee); }
+          float hip = sin(beat) * .46 * gait.y; p.xy = turn(p.xy - vec2(0., .88), hip) + vec2(0., .88); n.xy = turn(n.xy, hip);
+        } else { float arm = .06 + sin(beat) * .4 * gait.y; p.xy = turn(p.xy - vec2(0., 1.4), arm) + vec2(0., 1.4); n.xy = turn(n.xy, arm); }
+      }`)
+      .replace(shade ? 'none' : '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 posed = position; pose(posed, objectNormal);`)
+      .replace('#include <begin_vertex>', `${shade ? 'vec3 posed = position, unused = vec3(0.); pose(posed, unused);' : ''} vec3 transformed = posed; transformed.y += abs(cos(gait.x)) * .025 * gait.y;
+        if ((part == ${LONG}. && look.w < 1.) || (part == ${BAG}. && mod(look.w, 2.) < 1.)) transformed = vec3(0., 1.3, 0.);`)
+      .replace(shade ? 'none' : '#include <color_vertex>', `#include <color_vertex>
+        if (part == ${SKINNED}.) vColor.rgb = skins[int(look.y)]; else if (part == ${HAIRY}. || part == ${LONG}.) vColor.rgb = hairs[int(look.z)];
+        else if (part == ${LEG}.) vColor.rgb = pants[int(look.x)]; else if (part == ${SHOE}.) vColor.rgb = vec3(.035); else if (part == ${BAG}.) vColor.rgb = pants[int(look.z)] * .7;`);
+  };
+  return m;
+}
 
 export class Walkers {
   constructor(scene, T) {
     this.T = T; this.active = []; this.walks = []; this.next = 0; this.at = undefined;
-    const body = new THREE.CapsuleGeometry(.22, 1.15, 3, 8).translate(0, .8, 0);
-    this.mesh = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ roughness: .8 }), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.count = 0; scene.add(this.mesh);
+    const body = figure(false), each = n => new THREE.InstancedBufferAttribute(new Float32Array(MAX * n), n).setUsage(THREE.DynamicDrawUsage); this.look = each(4); this.gait = each(2); this.near = body; this.far = figure(true); for (const g of [this.near, this.far]) { g.setAttribute('look', this.look); g.setAttribute('gait', this.gait); }
+    this.mesh = new THREE.InstancedMesh(body, cloth(), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.customDepthMaterial = cloth(true); this.mesh.setColorAt(0, SHIRTS[0]); this.mesh.count = 0; scene.add(this.mesh);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.size = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
   async plan(net, cars) {
     const [population, places] = await Promise.all(['population', 'places'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
     this.w = walkNet(net.nodes.map(([x, z]) => [x / 10, z / 10]), net.edges, [...(cars.plans?.keys() ?? [])]);
     const plans = dailyPlans(decodePopulation(population, net.zones), places, cars.sim.net, this.w, net.zones.slice(0, net.gates), 7, (cars.transit?.where ?? []).filter(([x]) => Number.isFinite(x)));
-    this.walks = plans.walks.map((x, k) => ({ ...x, depart: wrap(x.depart), shirt: SHIRTS[k % SHIRTS.length], lane: ((k * .618034) % 1 - .5) * 1.4, start: this.startOf(x.links) })).sort((a, b) => a.depart - b.depart);
+    this.walks = plans.walks.map((x, k) => ({ ...x, depart: wrap(x.depart), shirt: SHIRTS[k % SHIRTS.length], look: [pick(k, PANTS.length, .1), pick(k * 3, SKIN.length, .3), pick(k * 5, HAIR.length, .5), pick(k * 7, 4, .7)], tall: .92 + pick(k * 11, 16, .9) / 100, lane: ((k * .618034) % 1 - .5) * 1.4, start: this.startOf(x.links) })).sort((a, b) => a.depart - b.depart);
     this.at = undefined;
   }
   startOf(links) {
@@ -27,7 +75,7 @@ export class Walkers {
     return !b || a.to === b.from || a.to === b.to ? a.from : a.to;
   }
   place(walk, gone) {
-    const p = { walk, i: 0, s: 0, from: walk.start };
+    const p = { walk, i: 0, s: 0, from: walk.start, gone };
     for (let left = gone; p.i < walk.links.length; p.i++) {
       const l = this.w.links[walk.links[p.i]]; if (left < l.length) { p.s = left; return p; }
       left -= l.length; p.from = l.from === p.from ? l.to : l.from;
@@ -51,10 +99,11 @@ export class Walkers {
     }
     this.at = clock;
     this.active = this.active.filter(p => {
+      p.still = false;
       for (let move = dt * PLANS.walkSpeed; move > 0;) {
         const l = this.w.links[p.walk.links[p.i]];
-        if (p.s === 0 && l.signal && !cars.crossing(l.node, this.angle(l, p.from))) return true;
-        const take = Math.min(move, l.length - p.s); p.s += take; move -= take;
+        if (p.s === 0 && l.signal && !cars.crossing(l.node, this.angle(l, p.from))) { p.still = true; return true; }
+        const take = Math.min(move, l.length - p.s); p.s += take; p.gone += take; move -= take;
         if (p.s >= l.length - 1e-6) { p.from = l.from === p.from ? l.to : l.from; p.i++; p.s = 0; if (p.i >= p.walk.links.length) return false; }
       }
       return true;
@@ -71,13 +120,13 @@ export class Walkers {
     }
   }
   draw(dist, mode, hidden) {
-    const { mesh, m, q, v, size, up, T } = this;
+    const { mesh, m, q, v, size, up, T, look, gait } = this;
     if (hidden || dist > SEEN || !/model/.test(mode)) { mesh.count = 0; return; }
-    let n = 0; size.setScalar(Math.min(2.6, Math.max(1, dist / 220)));
+    mesh.geometry = dist > 160 ? this.far : this.near; let n = 0; const big = Math.min(2.6, Math.max(1, dist / 220));
     for (const p of this.active) {
       if (n >= MAX) break; const at = this.spot(p); if (!at) continue; const [x, z, h, road] = at;
-      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.walk.shirt); n++;
+      v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); size.setScalar(big * p.walk.tall); m.compose(v, q, size); mesh.setMatrixAt(n, m); mesh.setColorAt(n, p.walk.shirt); look.set(p.walk.look, n * 4); gait.setXY(n, p.gone / STRIDE * 6.2832 % 6.2832, p.still ? 0 : 1); n++;
     }
-    mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.count = n; mesh.instanceMatrix.needsUpdate = look.needsUpdate = gait.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 }
