@@ -1,6 +1,7 @@
 // Turns the data files into meshes. Units are metres; x = east, y = up, z = south. Files store decimetres.
 import * as THREE from 'three';
-import { rgb, look, floorHeight, code, KIND } from './looks.js';
+import { BUILT, rgb, look, floorHeight, code, KIND } from './looks.js';
+import { dress, porches } from './detail.js';
 import { winterStreet } from './townhomes.js';
 
 export const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -82,13 +83,16 @@ const DRAWN = { '045  D001051': winterStreet };
 // `heights` (scripts/heights.py) has a better height for each building the scan missed: [decimetres, floors, how, note].
 export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] }, plain = false, heights = {}) {
   const m = new Mesh3(), B = [], faces = streetFinder(net);
+  const cells = new Map(), outlines = city.buildings.map((b, i) => heights[i] === 0 ? null : pts(b[0][0])), cell = (x, z) => Math.floor(x / 25) * 10000 + Math.floor(z / 25);
+  outlines.forEach((R, i) => { if (!R) return; const xs = R.map(p => p[0]), zs = R.map(p => p[1]); for (let x = Math.floor(Math.min(...xs) / 25); x <= Math.max(...xs) / 25; x++) for (let z = Math.floor(Math.min(...zs) / 25); z <= Math.max(...zs) / 25; z++) (cells.get(x * 10000 + z) || cells.set(x * 10000 + z, []).get(x * 10000 + z)).push(i); });
   city.buildings.forEach((b, bi) => {
     if (heights[bi] === 0) return;               // an old outline: the scan and the 2022 photo show no building there
     let [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b; const scan = roofs[bi], known = scan ? null : heights[bi], counted = floors > 0 && (guess === 1 || guess === 0); if (known) [hd, floors, guess] = known; const method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : dm(lo + hi) / 2, start = m.count;
     const outer = pts(rings[0]), core = p && (/^B-3|IS-FBC|WCZ|B-5/.test(p[10]) || p[12]), tilted = scan ? scan[2] === 1 : !!gab, r3 = hash(bi * 1.9 + 4);
-    const k = look({ use: known?.[5] || use, year: p?.[7] || known?.[4] && 2022, h, core: p && /^B-3|IS-FBC|WCZ|B-5/.test(p[10]), old: p?.[12], name: p?.[13] || '', tilted, r1, r2, r3 }), { col, home: house } = k, roofCol = tilted ? k.slope : k.flat;
-    const eave = scan ? eaves(scan) : gab ? Math.max(2.4, h - 1.8) : h, fh = known?.[5] ? eave : floorHeight(k, eave, floors), front = frontWall(scan ? footprint(scan) : gab ? pts(gab) : outer, faces);
-    const face = { k, r: r1, fh, front, faces, trim: !plain && h > 3, eave: tilted ? .32 : k.style < 3 && !k.wood && k.kind !== KIND.works ? .5 : k.style < 3 ? .35 : .1, drop: tilted ? .24 : k.style < 3 ? .6 : .3 };
+    const k = look({ use: known?.[5] || use, year: BUILT[p?.[13]?.trim()] || BUILT[p?.[2]] || p?.[7] || known?.[4] && 2022, h, core: p && /^B-3|IS-FBC|WCZ|B-5/.test(p[10]), old: p?.[12], name: p?.[13] || '', tilted, r1, r2, r3 }), { col, home: house } = k, roofCol = tilted ? k.slope : k.flat;
+    const eave = scan ? eaves(scan) : gab ? Math.max(2.4, h - 1.8) : h, fh = known?.[5] ? eave : floorHeight(k, eave, floors), open = (x, z, nx, nz) => [5, 9].some(d => (cells.get(cell(x + nx * d, z + nz * d)) || []).some(i => i !== bi && inRing(outlines[i], x + nx * d, z + nz * d))) ? 0 : faces(x, z, nx, nz), ground = scan ? footprint(scan) : gab ? pts(gab) : outer, front = frontWall(ground, open) || frontWall(ground, faces);
+    const shape = scan ? scan[5].map(([, [r]]) => { const o = []; let high = -1e9; for (let i = 0; i < r.length; i += 4) { o.push([scan[3] / 10 + r[i] / 100, scan[4] / 10 + r[i + 1] / 100]); high = Math.max(high, mid + r[i + 2] / 100); } return [o, high]; }) : [];
+    const face = { buried: (x, z, y) => (cells.get(cell(x, z)) || []).some(i => i !== bi && inRing(outlines[i], x, z)) || shape.some(([r, high]) => high > y + .2 && inRing(r, x, z)), k, r: r1, fh, front, tall: eave, faces, three: /THREE|FOUR/.test(use), trim: !plain && h > 3, eave: tilted ? .32 : k.style < 3 && !k.wood && k.kind !== KIND.works ? .5 : k.style < 3 ? .35 : .1, drop: tilted ? .24 : k.style < 3 ? .6 : .3 };
     const walls = (ring, top, flip) => {
       let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], q = ring[(i + 1) % ring.length]; area += a[0] * q[1] - q[0] * a[1]; }
       const rs = (area > 0) !== !!flip ? ring : ring.slice().reverse();
@@ -96,7 +100,7 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
         const a = rs[i], q = rs[(i + 1) % rs.length], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < .05) continue;
         const nx = dz / L, nz = -dx / L, tell = wallCode(face, a, q, nx, nz), w = (u, y) => [u, y - mid, L, tell, [fh, top - mid, 0, -9]];
         const A = m.v(a[0], y0, a[1], nx, 0, nz, col, w(0, y0)), B_ = m.v(q[0], y0, q[1], nx, 0, nz, col, w(L, y0)), C = m.v(q[0], top, q[1], nx, 0, nz, col, w(L, top)), D = m.v(a[0], top, a[1], nx, 0, nz, col, w(0, top));
-        m.tri(A, D, C); m.tri(A, C, B_); if (face.trim && !gab) edgeTrim(m, face, a, q, top, top, nx, nz, L, roofCol);
+        m.tri(A, D, C); m.tri(A, C, B_); if (face.trim && !gab) { edgeTrim(m, face, a, q, top, top, nx, nz, L, roofCol); dress(m, face, a, q, top, mid, nx, nz, L, tell); }
       }
     };
     const NO = FLUE, TILE = tilted ? ROOF.slope : ROOF.flat; let top = mid + h;
@@ -120,9 +124,9 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
     }
     if (scan && !mark) { const t = scan[6]; if (t) { const [x, z, w, shaft, tip] = t.map(dm), from = top - 4; box(m, x, from, z, w * 2, shaft - from, w * 2, col, NO, t[5] * Math.PI / 180); if (tip > shaft + 1) cone(m, x, shaft, z, w * 1.05, tip - shaft, roofCol, NO); } }
     else if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, rgb('#d6d0c2'), NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
-    if (scan && !mark && !plain) extras(m, face, scan, mid, h, tilted, house);
+    if (scan && !mark && !plain) { face.porch = porches(m, face, mid, Math.min(eave, front?.high ?? 0), front ? faces(front.x, front.z, front.nx, front.nz) : 0); extras(m, face, scan, mid, h, tilted, house); }
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    B.push({ i: B.length, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+    B.push({ i: B.length, front, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
   });
   const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
 }
@@ -139,10 +143,10 @@ function measured(m, [, , , ox, oz, pieces], y0, mid, col, roofCol, slate, face)
     const R = rings.map(r => { const o = []; for (let i = 0; i < r.length; i += 4) o.push([ox / 10 + r[i] / 100, oz / 10 + r[i + 1] / 100, mid + r[i + 2] / 100, r[i + 3]]); return o; }), from = floor === null ? y0 : mid + floor / 100;
     R.forEach((r, hole) => r.forEach((p, i) => {
       if (!p[3]) return; const n = r[(i + 1) % r.length], [a, q] = hole ? [n, p] : [p, n], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < .05) return;
-      const nx = dz / L, nz = -dx / L, tell = wallCode(face, a, q, nx, nz), tilt = (q[2] - a[2]) / L, v = (s, u, y) => m.v(s[0], y, s[1], nx, 0, nz, col, [u, y - mid, L, tell, [face.fh, s[2] - mid, tilt, floor === null ? -9 : floor / 100]]), A = v(a, 0, from), B = v(q, L, from), C = v(q, L, q[2]), D = v(a, 0, a[2]); m.tri(A, D, C); m.tri(A, C, B); if (face.trim) edgeTrim(m, face, a, q, a[2], q[2], nx, nz, L, roofCol);
+      const nx = dz / L, nz = -dx / L, tell = wallCode(face, a, q, nx, nz), tilt = (q[2] - a[2]) / L, v = (s, u, y) => m.v(s[0], y, s[1], nx, 0, nz, col, [u, y - mid, L, tell, [face.fh, s[2] - mid, tilt, floor === null ? -9 : floor / 100]]), A = v(a, 0, from), B = v(q, L, from), C = v(q, L, q[2]), D = v(a, 0, a[2]); m.tri(A, D, C); m.tri(A, C, B); if (face.trim) { edgeTrim(m, face, a, q, a[2], q[2], nx, nz, L, roofCol); if (floor === null && Math.abs(q[2] - a[2]) < .3) dress(m, face, a, q, Math.min(a[2], q[2]), mid, nx, nz, L, tell); }
     }));
     const V = r => r.map(p => new THREE.Vector2(p[0], p[1])), all = R.flat(), N = [0, 0, 0], r = R[0]; r.forEach((a, i) => { const b = r[(i + 1) % r.length]; N[0] += (a[2] - b[2]) * (a[1] + b[1]); N[1] += (a[1] - b[1]) * (a[0] + b[0]); N[2] += (a[0] - b[0]) * (a[2] + b[2]); });
-    const l = Math.hypot(...N) || 1, s = N[1] < 0 ? -1 / l : 1 / l, at = m.count; all.forEach(p => { m.v(p[0], p[2], p[1], N[0] * s, N[1] * s, N[2] * s, Math.abs(N[1] * s) < .985 ? slate : roofCol, Math.abs(N[1] * s) < .985 ? ROOF.slope : ROOF.flat); high = Math.max(high, p[2]); });
+    const l = Math.hypot(...N) || 1, s = N[1] < 0 ? -1 / l : 1 / l, at = m.count; all.forEach(p => { m.v(p[0], p[2], p[1], N[0] * s, N[1] * s, N[2] * s, Math.abs(N[1] * s) < .996 ? slate : roofCol, Math.abs(N[1] * s) < .996 ? ROOF.slope : ROOF.flat); high = Math.max(high, p[2]); });
     THREE.ShapeUtils.triangulateShape(V(r), R.slice(1).map(V)).forEach(([a, b, c]) => { const A = all[a], Q = all[b], C = all[c]; (Q[0] - A[0]) * (C[1] - A[1]) - (Q[1] - A[1]) * (C[0] - A[0]) > 0 ? m.tri(at + a, at + c, at + b) : m.tri(at + a, at + b, at + c); });
   }
   return high;
@@ -154,9 +158,9 @@ function streetFinder(net) {                     // nearest point on a street, w
   return (x, z, nx, nz) => { let best = 42; const i = Math.floor(x / C) + 2048, j = Math.floor(z / C) + 2048; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const q of grid.get(key(i + a, j + b)) || []) { const dx = q[0] - x, dz = q[1] - z, d = Math.hypot(dx, dz); if (d < best && (dx * nx + dz * nz) > d * .82) best = d; } return best < 42 ? best : 0; };
 }
 const outward = R => { let s = 0; R.forEach((a, i) => { const q = R[(i + 1) % R.length]; s += a[0] * q[1] - q[0] * a[1]; }); return s > 0 ? 1 : -1; };
-const footprint = ([, , , ox, oz, pieces]) => pieces.filter(p => p[0] === null).map(([, [r]]) => { const o = []; for (let i = 0; i < r.length; i += 4) o.push([ox / 10 + r[i] / 100, oz / 10 + r[i + 1] / 100, r[i + 3]]); return o; });
+const footprint = ([, , , ox, oz, pieces]) => pieces.filter(p => p[0] === null).map(([, [r]]) => { const o = []; for (let i = 0; i < r.length; i += 4) o.push([ox / 10 + r[i] / 100, oz / 10 + r[i + 1] / 100, r[i + 3], r[i + 2] / 100]); return o; });
 function frontWall(shape, faces) {               // the ground-floor wall that most looks like the front: long, and close to a street
-  let best = null, top = 0; for (const R of Array.isArray(shape[0]?.[0]) ? shape : [shape]) { const s = outward(R); R.forEach((a, i) => { if (a[2] === 0) return; const q = R[(i + 1) % R.length], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < 2.4) return; const nx = dz / L * s, nz = -dx / L * s, x = (a[0] + q[0]) / 2, z = (a[1] + q[1]) / 2, d = faces(x, z, nx, nz); if (!d) return; const v = Math.min(L, 14) / (d + 6); if (v > top) { top = v; best = { x, z, nx, nz, L }; } }); }
+  let best = null, top = 0; for (const R of Array.isArray(shape[0]?.[0]) ? shape : [shape]) { const s = outward(R); R.forEach((a, i) => { if (a[2] === 0) return; const q = R[(i + 1) % R.length], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < 2.4) return; const nx = dz / L * s, nz = -dx / L * s, x = (a[0] + q[0]) / 2, z = (a[1] + q[1]) / 2, d = faces(x, z, nx, nz); if (!d) return; const v = Math.min(L, 14) / (d + 6); if (v > top) { top = v; best = { x, z, nx, nz, L, high: a[3] === undefined ? 99 : Math.min(a[3], q[3]) }; } }); }
   return best;
 }
 function eaves([, , , , , pieces]) {              // height where most of the outside wall stops
@@ -167,7 +171,7 @@ function wallCode(face, a, q, nx, nz) {
   const f = face.front, x = (a[0] + q[0]) / 2, z = (a[1] + q[1]) / 2, same = f && Math.hypot(x - f.x, z - f.z) < .3;
   return code(face.k, same ? 2 : f && nx * f.nx + nz * f.nz > .9 || face.k.kind === KIND.shops && face.faces(x, z, nx, nz) ? 1 : 0, face.r);
 }
-function quad(m, P, n, c, w) { const i = P.map(p => m.v(p[0], p[1], p[2], n[0], n[1], n[2], c, w)); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); }
+export function quad(m, P, n, c, w) { const i = P.map(p => m.v(p[0], p[1], p[2], n[0], n[1], n[2], c, w)); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); }
 function edgeTrim(m, face, a, q, ya, yq, nx, nz, L, roofCol) {   // cornice or eaves: a board that sticks out along the top of a wall
   if (L < 1.4) return; const o = face.eave, d = face.drop, ux = (q[0] - a[0]) / L, uz = (q[1] - a[1]) / L, level = Math.abs(yq - ya) / L < .08, ea = level || ya < yq ? o * .92 : 0, eq = level || yq < ya ? o * .92 : 0, tilt = (yq - ya) / L;
   const A = [a[0] - ux * ea, a[1] - uz * ea], Q = [q[0] + ux * eq, q[1] + uz * eq], ha = ya + .05 - tilt * ea, hq = yq + .05 + tilt * eq, X = nx * o, Z = nz * o;
@@ -178,7 +182,7 @@ export const doorAt = (L, r) => { const n = Math.max(1, Math.floor((L - .9) / 2.
 const AWNING = ['#2f4a45', '#7b2f2c', '#2d3f5a', '#3b3b3a', '#8a7f6a', '#4b5b3c'].map(rgb), STEP = rgb('#a5a29a');
 function extras(m, face, scan, mid, h, tilted, house) {
   const f = face.front, k = face.k, r = hash(face.r * 977 + 3), s = hash(face.r * 331 + 8);
-  if (f && house && h > 4 && f.L > 2.6) {         // front steps and a small hood over the door
+  if (face.porch) ; else if (f && house && h > 4 && f.L > 2.6) {         // front steps and a small hood over the door
     const t = doorAt(f.L, face.r) - f.L / 2, ux = -f.nz, uz = f.nx, x = f.x + ux * t, z = f.z + uz * t, an = Math.atan2(uz, ux), y = mid;
     box(m, x + f.nx * .55, y - 1.2, z + f.nz * .55, 1.7, 1.45, 1.1, STEP, FLUE, an); if (k.style < 3) box(m, x + f.nx * .45, y + 2.62, z + f.nz * .45, 1.8, .2, .9, k.trim, FLUE, an);
   } else if (f && k.kind === KIND.shops && k.style < 4 && face.eave > .3 && f.L > 4 && r < .45) {   // awning over a shop front
@@ -198,7 +202,7 @@ export function blockOf(ring, y0, mid, top, floors, about, seed, net) {
   const at = out.map(p => m.v(p[0], top, p[1], 0, 1, 0, k.flat, ROOF.flat)); for (let i = 2; i < at.length; i++) m.tri(at[0], at[i], at[i - 1]);
   return m.build(true);
 }
-function box(m, x, y, z, w, h, d, c, e, an = 0) {
+export function box(m, x, y, z, w, h, d, c, e, an = 0) {
   const C = Math.cos(an), S = Math.sin(an), X = [x - w / 2, x + w / 2], Z = [z - d / 2, z + d / 2], f = (n, q) => { const i = q.map(p => { const a = p[0] - x, b = p[2] - z; return m.v(x + a * C - b * S, p[1], z + a * S + b * C, n[0] * C - n[2] * S, n[1], n[0] * S + n[2] * C, c, e); }); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); };
   f([0, 1, 0], [[X[0], y + h, Z[0]], [X[0], y + h, Z[1]], [X[1], y + h, Z[1]], [X[1], y + h, Z[0]]]); f([1, 0, 0], [[X[1], y, Z[1]], [X[1], y, Z[0]], [X[1], y + h, Z[0]], [X[1], y + h, Z[1]]]); f([-1, 0, 0], [[X[0], y, Z[0]], [X[0], y, Z[1]], [X[0], y + h, Z[1]], [X[0], y + h, Z[0]]]);
   f([0, 0, 1], [[X[0], y, Z[1]], [X[1], y, Z[1]], [X[1], y + h, Z[1]], [X[0], y + h, Z[1]]]); f([0, 0, -1], [[X[1], y, Z[0]], [X[0], y, Z[0]], [X[0], y + h, Z[0]], [X[1], y + h, Z[0]]]);
