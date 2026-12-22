@@ -6,7 +6,7 @@ import { lay, stripe } from './draw.js';
 import { Cars } from './cars.js';
 import { useGroup } from './rules.js';
 import { S, hooks, ready, T, scene, parcels, parcelAt, small, row, num, uni, snowy } from './main.js';
-import { load, parked, hash } from './parking.js';
+import { load, parkedGeo, parkedFar, parkedMat, NEAR, hash } from './parking.js';
 
 const data = await load('lots.json');
 await ready;
@@ -25,33 +25,33 @@ for (const [paint, x10, z10, wx, wz, deg, n, dep, head] of data.rows) {
   if (paint) { for (let k = 0; k <= n; k++) { const p = [x + W[0] * k, z + W[1] * k]; stripe(lines, [p, [p[0] + D[0] * L, p[1] + D[1] * L]], .12, .36, col, T); } if (head === 1) stripe(lines, [[x + D[0] * L, z + D[1] * L], [x + W[0] * n + D[0] * L, z + W[1] * n + D[1] * L]], .12, .36, col, T); }
   const here = parcelAt(x + W[0] * n / 2 + D[0] * L / 2, z + W[1] * n / 2 + D[1] * L / 2), home = here >= 0 && /home|apartment|resid|condo|family/i.test(useGroup(parcels[here][3]).name);
   for (let k = 0; k < n; k++) {
-    const i = spaces.length, j = hash(i + 4000), sx = x + W[0] * (k + .5) + D[0] * (L / 2 + (j - .5) * .5), sz = z + W[1] * (k + .5) + D[1] * (L / 2 + (j - .5) * .5), y = T.h(sx, sz) + .28;
+    const i = spaces.length, j = hash(i + 4000), sx = x + W[0] * (k + .5) + D[0] * (L / 2 + (j - .5) * .5), sz = z + W[1] * (k + .5) + D[1] * (L / 2 + (j - .5) * .5), y = T.h(sx, sz) + .3;
     // sit on the slope: turn the car, then tilt it to the ground under its nose and tail
     const out = hash(i + 9000) < .2 ? Math.PI : 0, rise = Math.atan2(T.h(sx + D[0] * 2, sz + D[1] * 2) - T.h(sx - D[0] * 2, sz - D[1] * 2), 4) * (out ? -1 : 1);
     Q.setFromAxisAngle(AXIS, -a + out + (j - .5) * .05).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rise));
-    const s = { x: sx, z: sz, p: here, home, painted: !!paint, rank: hash(i + 77), m: M.compose(V.set(sx, y, sz), Q, ONE).toArray(), c: Cars.paint().toArray() }, key = `${Math.floor(sx / CELL)},${Math.floor(sz / CELL)}`;
+    const s = { x: sx, z: sz, p: here, home, painted: !!paint, rank: hash(i + 77), m: M.compose(V.set(sx, y, sz), Q, ONE).toArray(), car: Cars.paint() }, key = `${Math.floor(sx / CELL)},${Math.floor(sz / CELL)}`;
     spaces.push(s); (cells.get(key) || cells.set(key, { x: (Math.floor(sx / CELL) + .5) * CELL, z: (Math.floor(sz / CELL) + .5) * CELL, all: [] }).get(key)).all.push(s);
   }
 }
 const mesh = (b, mat) => { const m = new THREE.Mesh(b.build(), mat); m.receiveShadow = true; group.add(m); return m; };
 const tar = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), pale = new THREE.MeshStandardMaterial({ color: '#b2b8b8', roughness: .95 }); snowy(tar, .6);
 const surface = mesh(ground, tar), marks = mesh(lines, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-for (const c of cells.values()) { c.mesh = new THREE.InstancedMesh(parked.geometry, parked.material, c.all.length); c.mesh.frustumCulled = false; c.mesh.receiveShadow = true; c.mesh.castShadow = !small; c.mesh.setColorAt(0, new THREE.Color()); group.add(c.mesh); }
+for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.setColorAt(0, new THREE.Color()); if (all.length) group.add(m); return m; }).filter(m => m.all.length);
 scene.add(group);
 
 const level = s => share(s.home ? HOME : WORK, S.hour) * (S.weekend && !s.home ? .72 : 1);
 let was = '', now = null;
 export function fillLots() {                     // put cars in the right share of spaces for this hour
-  for (const c of cells.values()) {
-    let n = 0; for (const s of c.all) if (s.rank < level(s) && !hooks.covered?.(s.x, s.z)) { c.mesh.instanceMatrix.array.set(s.m, n * 16); c.mesh.instanceColor.array.set(s.c, n * 3); n++; }
-    c.mesh.count = n; c.mesh.instanceMatrix.needsUpdate = c.mesh.instanceColor.needsUpdate = true;
+  for (const c of cells.values()) for (const m of c.meshes) {
+    let n = 0; for (const s of m.all) if (s.rank < level(s) && !hooks.covered?.(s.x, s.z)) { m.instanceMatrix.array.set(s.m, n * 16); s.car.toArray(m.instanceColor.array, n * 3); n++; }
+    m.count = n; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
   }
 }
 export function lotsFrame(dist, cam) {
   const key = `${Math.round(S.hour * 8)},${S.weekend}`; if (key !== was) { was = key; fillLots(); }
   if (now !== S.mode) { now = S.mode; surface.material = S.mode === 'model' ? tar : pale; }
   const show = /model|traffic|parking/.test(S.mode); surface.visible = show; marks.visible = show && dist < 1500; const near = show && dist < 3600, far = small ? 900 : 2600;
-  for (const c of cells.values()) c.mesh.visible = near && Math.hypot(c.x - cam.x, c.z - cam.z) < far + dist * .4;
+  for (const c of cells.values()) { const away = Math.hypot(c.x - cam.x, cam.y - T.h(c.x, c.z), c.z - cam.z), on = near && away < far + dist * .4 + 400, g = away < NEAR ? parkedGeo : parkedFar; for (const m of c.meshes) { m.visible = on && m.count > 0; m.geometry = g[m.body]; } }
   tar.emissive.set('#b98552'); tar.emissiveIntensity = uni.night.value * .07;
 }
 export function lotParking(p) {                  // a line for the lot card
