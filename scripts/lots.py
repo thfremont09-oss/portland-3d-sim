@@ -65,6 +65,7 @@ def grow(r,u,i0,p,thr):                          # follow the row both ways from
             if w[j]>thr: at[k]=a-2+j; pos=a-2+j; miss=0
             else: miss+=1
     return at
+GONE=[(-44.2,838.8),(-39.7,842.2)]                # painted in the 2022 photo, but they'd block the garage doors of the Winter Street Townhomes, built since
 def rows(g):
     g=g.buffer(0); GROW[id(g)]=G4=g.buffer(.4); shapely.prepare(G4); found=[]; S=[]
     for deg in range(0,180,3):
@@ -218,7 +219,9 @@ if __name__=='__main__':
         if not L and g.area<2500: L=guess(g); how='guess' if L else 'none'
         elif not L: how='open'
         stat[how]+=1; stat['spaces '+how]+=sum(r['n'] for r in L); out['ground']+=[[k,R(q.exterior.coords[:-1])] for q in solid(g)]
-        for r in L: out['rows'].append([r['paint'],*(int(round(v*10)) for v in r['p']),*(int(round(v*100)) for v in r['W']),int(round(math.degrees(math.atan2(r['V'][1],r['V'][0]))*10)),r['n'],int(round(r['depth']*10)),r['head']])
+        for r in L:
+            if any(math.dist(r['p'],q)<1 for q in GONE): continue
+            out['rows'].append([r['paint'],*(int(round(v*10)) for v in r['p']),*(int(round(v*100)) for v in r['W']),int(round(math.degrees(math.atan2(r['V'][1],r['V'][0]))*10)),r['n'],int(round(r['depth']*10)),r['head']])
     pieces=[p for p in pieces if p]; allp=unary_union([g for _,g in pieces]).buffer(.05); rest=lambda *w:unary_union([g for g,l in F if l in w]).difference(cut).difference(allp)
     drive=rest('Driveway Paved','Alley','Pavement'); gdrive=rest('Driveway Gravel','Alley Unpaved').difference(drive); lane=rest('Road').difference(drive).buffer(-1.1).buffer(1.1)
     for k,U in((2,drive),(3,gdrive),(4,lane)):

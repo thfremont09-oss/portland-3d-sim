@@ -1,6 +1,7 @@
 // Turns the data files into meshes. Units are metres; x = east, y = up, z = south. Files store decimetres.
 import * as THREE from 'three';
 import { rgb, look, floorHeight, code, KIND } from './looks.js';
+import { winterStreet } from './townhomes.js';
 
 export const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const dm = v => v / 10;
@@ -73,15 +74,19 @@ const LANDMARKS = {
   'Portland Observatory': { sides: 8, height: 27, rings: [[5.5, 0, RED], [4.45, 5, RED], [4.05, 8, RED], [3.6, 11, RED], [3.1, 15, RED], [2.45, 19.8, RED], [2.9, 20.3, WHITE], [2.9, 21.5, WHITE], [1.65, 21.5, WHITE], [1.65, 24, WHITE], [1.9, 24.1, DARK], [.5, 26.2, DARK], [.12, 27, DARK]] },
 };
 
+// Buildings drawn from published plans, by city lot number.
+const DRAWN = { '045  D001051': winterStreet };
+
 // `roofs` holds shapes measured by the 2020 laser scan (scripts/roofs.py). Buildings without one keep an estimated height and shape.
 // `net` says which walls face a street, for front doors and shop windows. `plain` leaves out trim, for phones.
-export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] }, plain = false) {
+// `heights` (scripts/heights.py) has a better height for each building the scan missed: [decimetres, floors, how, note].
+export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] }, plain = false, heights = {}) {
   const m = new Mesh3(), B = [], faces = streetFinder(net);
   city.buildings.forEach((b, bi) => {
-    const [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b, scan = roofs[bi], method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : dm(lo + hi) / 2, start = m.count;
+    let [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b; const scan = roofs[bi], known = scan ? null : heights[bi], counted = floors > 0 && (guess === 1 || guess === 0); if (known) [hd, floors, guess] = known; const method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : dm(lo + hi) / 2, start = m.count;
     const outer = pts(rings[0]), core = p && (/^B-3|IS-FBC|WCZ|B-5/.test(p[10]) || p[12]), tilted = scan ? scan[2] === 1 : !!gab, r3 = hash(bi * 1.9 + 4);
-    const k = look({ use, year: p?.[7], h, core: p && /^B-3|IS-FBC|WCZ|B-5/.test(p[10]), old: p?.[12], name: p?.[13] || '', tilted, r1, r2, r3 }), { col, home: house } = k, roofCol = tilted ? k.slope : k.flat;
-    const eave = scan ? eaves(scan) : gab ? Math.max(2.4, h - 1.8) : h, fh = floorHeight(k, eave, floors), front = frontWall(scan ? footprint(scan) : gab ? pts(gab) : outer, faces);
+    const k = look({ use: known?.[5] || use, year: p?.[7] || known?.[4] && 2022, h, core: p && /^B-3|IS-FBC|WCZ|B-5/.test(p[10]), old: p?.[12], name: p?.[13] || '', tilted, r1, r2, r3 }), { col, home: house } = k, roofCol = tilted ? k.slope : k.flat;
+    const eave = scan ? eaves(scan) : gab ? Math.max(2.4, h - 1.8) : h, fh = known?.[5] ? eave : floorHeight(k, eave, floors), front = frontWall(scan ? footprint(scan) : gab ? pts(gab) : outer, faces);
     const face = { k, r: r1, fh, front, faces, trim: !plain && h > 3, eave: tilted ? .32 : k.style < 3 && !k.wood && k.kind !== KIND.works ? .5 : k.style < 3 ? .35 : .1, drop: tilted ? .24 : k.style < 3 ? .6 : .3 };
     const walls = (ring, top, flip) => {
       let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], q = ring[(i + 1) % ring.length]; area += a[0] * q[1] - q[0] * a[1]; }
@@ -94,8 +99,9 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
       }
     };
     const NO = FLUE, TILE = tilted ? ROOF.slope : ROOF.flat; let top = mid + h;
-    const mark = p && LANDMARKS[p[13]];
+    const mark = p && LANDMARKS[p[13]], drawn = p && DRAWN[p[1]];
     if (mark) { const c = outer.reduce((s, q) => [s[0] + q[0] / outer.length, s[1] + q[1] / outer.length], [0, 0]); top = turned(m, c, mid, y0, mark, Math.atan2(outer[0][1] - c[1], outer[0][0] - c[0])); }
+    else if (drawn && !scan) top = drawn(m, outer, T, plain);
     else if (scan) top = measured(m, scan, y0, mid, col, roofCol, k.slope, face);
     else if (gab) {
       const R = pts(gab), hw = Math.hypot(R[2][0] - R[1][0], R[2][1] - R[1][1]) / 2, rise = Math.min(3.4, hw * .85), eave = top - rise * .75; walls(R, eave); top = eave + rise;
@@ -115,7 +121,7 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
     else if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, rgb('#d6d0c2'), NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
     if (scan && !mark && !plain) extras(m, face, scan, mid, h, tilted, house);
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    B.push({ i: bi, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+    B.push({ i: bi, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
   });
   const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
 }

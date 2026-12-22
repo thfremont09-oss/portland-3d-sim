@@ -1,0 +1,18 @@
+[
+ {"lot": "045  D001051", "floors": 4, "height": 13.4, "by": "About, read off the architect's floor plans and street view", "src": "Redfern Properties, Winter Street Townhomes", "url": "https://www.redfernproperties.com/home/mercy-redevelopment-nednz", "homes": 9,
+  "note": "Nine homes, 39 to 55 Winter St. Two-car garages at the back, a deck off each kitchen, and a room and deck on each roof."},
+ {"lot": "033  H018001", "floors": 7, "says": "6 to 8", "src": "Multihousing News", "url": "https://www.multihousingnews.com/?p=1005068663"},
+ {"lot": "033  B008001", "floors": 6, "says": "3 to 8", "src": "RentCafe listing for The Armature", "url": "https://www.rentcafe.com/apartments/me/portland/52-hanover-street/default.aspx"},
+ {"lot": "037  D005001", "floors": 5, "src": "Mainebiz", "url": "https://mainebiz.biz/article/downtown-portland-complex-adds-54-affordable-senior-apartments/"},
+ {"lot": "026  E004506", "floors": 7, "src": "Homes.com listing for Daymark", "url": "https://www.homes.com/building/daymark-condos-portland-me/b-jtvhrdvmvr89l"},
+ {"lot": "018  A004001", "floors": 4, "src": "LoopNet", "url": "https://www.loopnet.com/Listing/110-Thames-St-Portland-ME/8820382"},
+ {"lot": "045  C008001", "floors": 4, "src": "Portland Press Herald", "url": "https://www.pressherald.com/2021/03/15/family-and-senior-apartments-planned-for-portlands-west-end/"},
+ {"lot": "064  F007001", "floors": 5, "src": "Avesta Housing, Porter Station", "url": "https://avestahousing.org/2024/05/building-business-portlands-housing-stock-gets-boost-from-avesta-project"},
+ {"lot": "010  A010209", "floors": 4, "src": "Portland Press Herald, from city planning files", "url": "https://www.pressherald.com/?p=1135066"},
+ {"lot": "042  A003327", "counted": true, "floors": 5, "height": 23.8, "by": "Drawn as tall as the first phase next door, which the scan measured. Homes are numbered up to the fifth floor", "src": "Hobson's Landing phase 2 listings", "url": "https://www.luxuryportfolio.com/property/portland-properties-hobsons-landing-phase-2/gwvp"},
+ {"lot": "048  C008406", "counted": true, "floors": 4, "by": "The top homes are numbered 401 and up", "src": "Maine Listings", "url": "https://www.mainelistings.com/Listing/104-Grant-401/20200909152145874316000000"},
+ {"lot": "014  I012001", "counted": true, "floors": 4, "by": "Homes are numbered up to the fourth floor", "src": "Compass listings", "url": "https://www.compass.com/homedetails/246-Eastern-Promenade-Unit-403-Portland-ME-04101/25597S_pid"},
+ {"lot": "012  C006202", "counted": true, "floors": 3, "by": "The penthouse is number 303", "src": "Compass listings", "url": "https://compass.com/listing/10-hammond-street-unit-303-portland-me-04101/1680455719875447753"},
+ {"lot": "059  A001001", "height": 16.8, "use": "WAREHOUSE & STORAGE", "src": "Press Herald and Mainebiz on the Maine International Cold Storage Facility: plans were cut to 55 feet", "url": "https://mainebiz.biz/article/baby-its-cold-inside-56m-waterfront-facility-is-poised-to-turn-portland-into-regional/"},
+ {"lot": "040  C021001", "scan": true, "note": "A parking deck built into the hill, so its roof is close to street level."}
+]
