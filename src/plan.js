@@ -31,7 +31,8 @@ export function grow(b, k, side, by) { const a = b.turn + (k === 'd' ? Math.PI /
 export const height = b => b.floors * USES[b.use].story + (USES[b.use].shop ? 1.1 : 0) + .6;
 export const tripsOf = (homes, office, shops) => [[homes, RATE.home], [office, RATE.office], [shops, RATE.shops]].reduce((t, [n, [r, i]]) => [t[0] + n * r * i, t[1] + n * r * (1 - i)], [0, 0]);
 
-const FIELDS = 11, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const FIELDS = 11;
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const pack = (b, id) => [id, b.use, b.floors, b.set ? b.homes : '', b.spaces, b.cars, ...[b.x, b.z, b.w, b.d].map(v => Math.round(v * 10)), Math.round(b.turn * 1000)].join('~');
 export function unpack(text) {                   // null unless every part makes sense
   const f = text.split('~'), n = f.slice(2).map(Number); if (f.length !== FIELDS || !Object.hasOwn(USES, f[1]) || n.some(v => !Number.isFinite(v))) return null;
