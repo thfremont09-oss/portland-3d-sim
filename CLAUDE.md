@@ -35,6 +35,7 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/live.js`: the street card's lanes, crash or roadwork, and speed limit buttons
 - `src/build.js`: "Put a building here". Placing, dragging and drawing a building, its card, and links (`#b=...` in the address holds the whole plan). `src/plan.js` has the shapes, trip rates and link format, tested by `test/plan.test.mjs`
 - `public/data/values.json`: assessed land, building and taxable value and homes for each lot in `parcels.json`, in the same order, made by `scripts/values.py` from the city's FY26 tax book (April 1, 2025). The values inside `parcels.json` are from before 2021 and only feed the height estimates. The tax book lists owners: never copy those columns
+- `src/foot.js`: "See it from the sidewalk". Eye-level camera, walking, and view links (`#v=...`, which can follow `#b=...&`)
 - `src/looks.js`: what each building is made of. Picks wall material, period and window style from the assessor's year built, use and floor count. `FACTS` holds published wall materials for landmarks, with sources; the lot card shows them. Add to it only with a source.
 - `src/light.js`: sky, sun color, haze, contact shadows, glow, water, and the grain on pavement, grass and leaves. For looks only: it never moves or adds anything.
 - `src/labels.js`: names on the map. Area positions are from OpenStreetMap (credit required), streets from the state's road records, landmarks from city lot records. Don't add a name without a source.
