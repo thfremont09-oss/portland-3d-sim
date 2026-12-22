@@ -83,6 +83,7 @@ const DRAWN = { '045  D001051': winterStreet };
 export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] }, plain = false, heights = {}) {
   const m = new Mesh3(), B = [], faces = streetFinder(net);
   city.buildings.forEach((b, bi) => {
+    if (heights[bi] === 0) return;               // an old outline: the scan and the 2022 photo show no building there
     let [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b; const scan = roofs[bi], known = scan ? null : heights[bi], counted = floors > 0 && (guess === 1 || guess === 0); if (known) [hd, floors, guess] = known; const method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : dm(lo + hi) / 2, start = m.count;
     const outer = pts(rings[0]), core = p && (/^B-3|IS-FBC|WCZ|B-5/.test(p[10]) || p[12]), tilted = scan ? scan[2] === 1 : !!gab, r3 = hash(bi * 1.9 + 4);
     const k = look({ use: known?.[5] || use, year: p?.[7] || known?.[4] && 2022, h, core: p && /^B-3|IS-FBC|WCZ|B-5/.test(p[10]), old: p?.[12], name: p?.[13] || '', tilted, r1, r2, r3 }), { col, home: house } = k, roofCol = tilted ? k.slope : k.flat;
@@ -121,7 +122,7 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
     else if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, rgb('#d6d0c2'), NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
     if (scan && !mark && !plain) extras(m, face, scan, mid, h, tilted, house);
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    B.push({ i: bi, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+    B.push({ i: B.length, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
   });
   const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
 }

@@ -16,6 +16,7 @@ from scipy import ndimage as nd
 FT=3.28084
 city=json.load(open('public/data/city.json')); lots=json.load(open('public/data/parcels.json')); m=city['meta']; (LON0,LAT0),KX,KY=m['origin'],m['kx'],m['ky']
 fwd=Transformer.from_crs('EPSG:26919','EPSG:4269',always_xy=True); back=Transformer.from_crs('EPSG:4269','EPSG:26919',always_xy=True)
+SKIP=[f for f in json.load(open('scripts/known_buildings.json')) if f.get('skip')]     # the scan saw something else on this spot
 # ---------- points
 parts=[];boxes=[]
 for f in sorted(glob.glob('raw/lidar/*.laz')):
@@ -313,9 +314,14 @@ def walls_for(pc,g):                             # which edges need a wall: the 
             fl.append(w)
         return fl
     return flags
+def leaves(Q,up):                                # hits on a tree over the roof: most pulses nearby split, and some got through to something much lower
+    U=Q[up]; t=cKDTree(U[:,:2]); out=np.zeros(len(Q),bool); w=np.flatnonzero(up)
+    out[w]=[(U[n,4]==0).mean()>.3 and z-U[n,2].min()>1.8 for z,n in zip(U[:,2],t.query_ball_point(U[:,:2],1.2))]
+    return out
 def one(bi):
     b=city['buildings'][bi]; rs=[[(r[i]/10,r[i+1]/10) for i in range(0,len(r),2)] for r in b[0]]; g=Polygon(rs[0],rs[1:]).buffer(0)
     if g.geom_type!='Polygon' or not covered(g.bounds): return bi,None,None,None
+    if any(f['lot']==lots[b[1]][1] and abs(f['m2']-g.area)<.04*g.area for f in SKIP if b[1]>=0): return bi,'newer than the scan, or too few points',None,None
     lot=lots[b[1]] if b[1]>=0 else None; rng=np.random.default_rng(bi); Q=near(g.bounds[0]-6,g.bounds[1]-6,g.bounds[2]+6,g.bounds[3]+6); xy=Q[:,:2]; ground=Q[:,3]>0
     ring=g.buffer(6).difference(g.buffer(.8)); gr=Q[ground&contains_xy(ring,xy[:,0],xy[:,1]),2]; inside=contains_xy(g.buffer(-.25) if g.area>30 else g,xy[:,0],xy[:,1])
     if len(gr)<6: return bi,'no ground nearby',None,None
@@ -323,6 +329,10 @@ def one(bi):
     if solid.sum()<14 or low>.45*(low+up.sum()) or (lot and lot[7]>2020): return bi,'newer than the scan, or too few points',None,None
     leafy=solid.sum()<.45*up.sum()
     if leafy: solid=up&(Q[:,5]>0)                # under trees: the last echo is the one that reached the roof
+    if (Q[up,4]==0).mean()>.1:
+        solid&=~leaves(Q,up); last=inside&(Q[:,5]>0)
+        if (Q[last,2]<=base+1.7).mean()>.45: return bi,'hidden by trees',None,None     # only leaves are up there
+    if solid.sum()<14: return bi,'hidden by trees',None,None
     P=Q[solid][:,:3]; lo,hi=np.percentile(P[:,2],[.5,99.7]); P=P[(P[:,2]>=lo-.2)&(P[:,2]<=hi+.3)]
     if len(P)>9000: P=P[rng.permutation(len(P))[:9000]]
     w=rng.permutation(len(P)); A,T=P[w[::2]],P[w[1::2]]; ang=heading(g)
@@ -344,7 +354,7 @@ def one(bi):
             for (x_,y_),w_ in zip(c,fw): q+=[int(round((x_-ox/10)*100)),int(round((y_-oy/10)*100)),int(round((x_*k[0]+y_*k[1]+k[2]-base)*100)),w_]
             rr.append(q)
         if rr: F.append([fl,rr])
-    top=float(np.percentile(P[:,2],98)); tw=None if leafy else tower(Q,g,max((np.array(p.exterior.coords)@k[:2]+k[2]).max() for p,k in pc),base)
+    top=float(np.percentile(z_of(pc,P[:,:2]),98)); tw=None if leafy else tower(Q,g,max((np.array(p.exterior.coords)@k[:2]+k[2]).max() for p,k in pc),base)
     if tw and tw[4]-tw[3]<3.5 and not(lot and (lot[13] or any(v in lot[3] for v in ('RELIG','GOVERN','BENEV','LITERARY')))): tw=None     # no point on top, and not a church or public building: a tree or a chimney
     slope=sum(p.area for p,k in pc if math.hypot(*k[:2])>.12)/g.area; rec=[round(base*10),round(((tw[4] if tw else top)-base)*10),1 if slope>.4 else 0 if kind=='flat' else 2,ox,oy,F]
     if tw: rec.append([round(v*10) for v in tw[:5]]+[round(ang)])

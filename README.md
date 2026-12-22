@@ -65,7 +65,7 @@ Downloads go in `raw/`, which isn't saved in the repo.
 - City street sign survey, 2017-2018: stop signs, and where parking is allowed. How full parking gets is simulated.
 - News reports and Publick meeting summaries: planning issues. Each one links to its sources.
 
-About 96% of building heights and roof shapes are measured from a 2020 USGS laser scan. The rest are estimates. Click a building to see where its height came from.
+About 97% of building heights and roof shapes are measured from a 2020 USGS laser scan. The rest are estimates. Click a building to see where its height came from.
 
 ## Not built yet
 
