@@ -148,10 +148,12 @@ function numbers() {
 
 // ---------------------------------------------------------------- links
 
-function save() { if (location.hash === '#shot') return; history.replaceState(null, '', plans.length ? '#b=' + plans.map(b => encodeURIComponent(pack(b, tidyId(b.p)))).join('!') : location.pathname + location.search); }
+const link = () => plans.length ? 'b=' + plans.map(b => encodeURIComponent(pack(b, tidyId(b.p)))).join('!') : '';
+function save() { if (location.hash === '#shot') return; history.replaceState(null, '', plans.length ? '#' + link() : location.pathname + location.search); }
+hooks.planLink = link; hooks.saveLink = save; hooks.planAt = p => p >= 0 ? planOn(p) : null;
 export function read(hash) {
-  if (!hash.startsWith('#b=')) return []; const ids = new Map(parcels.map((_, i) => [tidyId(i), i])), out = [];
-  for (const part of hash.slice(3).split('!').slice(0, MOST)) {
+  const text = /[#&]b=([^&]*)/.exec(hash)?.[1]; if (!text) return []; const ids = new Map(parcels.map((_, i) => [tidyId(i), i])), out = [];
+  for (const part of text.split('!').slice(0, MOST)) {
     let b; try { b = unpack(decodeURIComponent(part)); } catch { continue; } const p = b && ids.get(b.id); if (p === undefined || p === null) continue; delete b.id; b.p = p;
     if (!inside(parcels[p].R, b)) { b.w -= .4; b.d -= .4; }   // links round to 10 cm
     if (inside(parcels[p].R, b) && !out.some(o => twins(o.p).includes(p))) out.push(b);

@@ -6,11 +6,13 @@ import * as games from './games.js';
 import * as lots from './lots.js';
 import * as live from './live.js';
 import * as build from './build.js';
+import * as foot from './foot.js';
 
 hooks.card = sel => {
   if (sel?.kind === 'lot' && sel.p >= 0) { planning.rulesCard(sel); planning.issueCard(sel); $('#info dl')?.insertAdjacentHTML('beforeend', lots.lotParking(sel.p)); build.card(sel); }
   if (sel?.kind === 'street') $('#info section:last-child').insertAdjacentHTML('beforebegin', `<section>${sec('Street parking', 'Signs from the city, the rest estimated')}<dl id="parkhere">${parking.streetParking(sel.e)}</dl></section>`);
   if (sel?.kind === 'street') live.card(sel);
+  if (sel?.kind === 'street' || sel?.kind === 'lot' && sel.p >= 0) foot.card(sel);
   if (planning.boxOn) planning.ghosts();
 };
 hooks.legend = mode => mode === 'heights' ? planning.heightLegend() : parking.parkingLegend();
@@ -19,5 +21,5 @@ hooks.frame = (dt, dist) => { games.gameFrame(); parking.parkingFrame(dt, dist);
 hooks.ghosts = () => lots.fillLots();
 $('#info').addEventListener('change', e => { if (e.target.id === 'whole') $('#parkhere').innerHTML = parking.streetParking(S.sel.e); });
 
-parking.settle(); planning.merge(); games.panel(); build.open();
-Object.assign(window.twin, { build, lots, parking, planning, games: games.peek });
+parking.settle(); planning.merge(); games.panel(); build.open(); foot.open();
+Object.assign(window.twin, { build, foot, lots, parking, planning, games: games.peek });
