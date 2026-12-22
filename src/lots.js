@@ -52,7 +52,7 @@ export function lotsFrame(dist, cam) {
   if (now !== S.mode) { now = S.mode; surface.material = S.mode === 'model' ? tar : pale; }
   const show = /model|traffic|parking/.test(S.mode); surface.visible = show; marks.visible = show && dist < 1500; const near = show && dist < 3600, far = small ? 900 : 2600;
   for (const c of cells.values()) { const away = Math.hypot(c.x - cam.x, cam.y - T.h(c.x, c.z), c.z - cam.z), on = near && away < far + dist * .4 + 400, g = away < NEAR ? parkedGeo : parkedFar; for (const m of c.meshes) { m.visible = on && m.count > 0; m.geometry = g[m.body]; } }
-  tar.emissive.set('#b98552'); tar.emissiveIntensity = uni.night.value * .07;
+  tar.emissive.set('#e2c4a0'); tar.emissiveIntensity = uni.night.value * .03;
 }
 export function lotParking(p) {                  // a line for the lot card
   const L = spaces.filter(s => s.p === p); if (!L.length) return '';

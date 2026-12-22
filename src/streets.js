@@ -60,7 +60,7 @@ export function makeCorners(d, T, small) {
     group, roads, marks, sidewalks, heads,
     show(dist, mode) { const flat = /traffic|parking/.test(mode); if (roads.material !== pale) asphalt = roads.material; roads.material = flat ? pale : asphalt; drop(roads, flat ? -.16 : 0); drop(sidewalks, flat ? -.26 : 0);   // the colored streets lie on top
       marks.visible = !flat && dist < 2400; sidewalks.material = mode === 'model' ? real : plain; const near = dist < 1500 && !/zoning|heights|use|value/.test(mode); group.children.forEach(c => { if (c !== roads && c !== marks && c !== sidewalks) c.visible = near; }); },
-    night(v) { for (const [m, c, k] of [[real, '#b98552', .09], [marks.material, '#ffd9a0', .22]]) { m.emissive.set(c); m.emissiveIntensity = v * k; } },
+    night(v) { for (const [m, c, k] of [[real, '#e2c4a0', .04], [marks.material, '#ffe2bd', .16]]) { m.emissive.set(c); m.emissiveIntensity = v * k; } },
     update(cars) {                               // change the lamps with the same clock the cars obey
       if (!cars.g || tick++ % 10) return; const t = cars.clock;
       heads.forEach((h, i) => { const a = cars.arcOf?.get(h.arc), s = a === undefined ? 0 : cars.signal(a, h.node); for (const k of [0, 1, 2]) lamps.setColorAt(i * 3 + k, k === 0 && s === 0 ? RED : k === 1 && s === 1 ? AMBER : k === 2 && s === 2 ? GREEN : OFF); });
