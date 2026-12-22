@@ -25,6 +25,8 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/draw.js`: small drawing helpers shared by `fields.js`, `streets.js` and `lots.js`
 - `public/data/bridges.json`: deck heights along streets that run on a bridge, made by `scripts/bridges.py` from the 2020 laser scan (deck points are class 17). The terrain is bare earth, with bridges taken out, so without it every bridge dips to the road below. It decides which road is on top by checking that the ground just past the deck is at deck height. `lift` raises the real pavement on decks (so far Deering Ave over I-295, Fore River Pkwy over the railway, Cassidy Point Dr). Rerun it after `streets.py`.
 - `public/data/roofs.json`: measured heights and roof shapes, made by `scripts/roofs.py` from the 2020 USGS laser scan. It goes with `city.json` by building order, so rerun it after `export.py`.
+- `public/data/heights.json`: heights for the 194 buildings `roofs.py` couldn't measure, mostly newer than the 2020 scan. Made by `scripts/heights.py` from, in this order: `scripts/known_buildings.json` (published floor counts and heights, kept by hand, each with a source), roof points in the scan, and the middle height of similar measured buildings. When you learn a real floor count for a new building, add it to `known_buildings.json` and rerun.
+- `src/townhomes.js`: the nine Winter Street Townhomes (39 to 55 Winter St), drawn from the architect's published floor plans. `DRAWN` in `src/city.js` lists buildings drawn this way, by city lot number.
 - `LANDMARKS` in `src/city.js`: buildings shaped by hand from scan measurements. So far the Portland Observatory.
 - `public/data/rules.json`: height limits and uses by zone, plus limits by city lot number, read off the Height Map (page 137 of the land use code, revised August 24, 2026). Kept by hand.
 - `public/data/issues.json`: planning issues that ship with the page, with sources. Kept by hand.
@@ -62,6 +64,7 @@ Units: metres in code, decimetres in the data files. x is east, y is up, z is so
     node scripts/calibrate.mjs
     python3 scripts/parking.py
     python3 scripts/roofs.py
+    python3 scripts/heights.py
     python3 scripts/fields.py
     python3 scripts/streets.py
     python3 scripts/lots.py
@@ -92,9 +95,11 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 - Building looks: shapes are measured, but wall materials are published for only 19 landmarks. Everywhere else material, paint color, windows, doors, awnings and chimneys are guesses from age and use. Many old buildings have 1900 as their year built, which looks like the assessor's stand-in for "old, not sure". Real estate photos are copyrighted and weren't used.
 - Where a ramp and the street it joins have different heights in the data, a car now slides between them, but the slope can be too steep (I-295 and Route 77 ramps).
 - The mix of car shapes and colors is a guess, not a Portland count.
-- Heights: about 96% of buildings are measured by the 2020 laser scan (4,398 of 4,592). Its tile files go in `raw/lidar/` (USGS project ME_SouthCoastal_2020_A20, 16 tiles cover the area, 10 of them have our buildings). Buildings newer than 2020, or hidden by trees, keep an estimate.
+- Heights: about 96% of buildings are measured by the 2020 laser scan (4,398 of 4,592). Its tile files go in `raw/lidar/` (USGS project ME_SouthCoastal_2020_A20, 16 tiles cover the area, 10 of them have our buildings). Of the rest, 10 use a published floor count or height, 4 have floors we counted from how their homes are numbered (an estimate), 23 have one roof height from the scan, and 156 are set to the middle height of similar measured buildings. Tested on measured buildings built since 2000, that last method is typically 2.5 m off and not biased (the old guesses averaged 4.4 m too low). A published floor count becomes 3.2 m a floor plus 2.5 m.
+- New buildings are drawn as plain blocks at one height, even where the real one steps (89 Elm St is 6 to 8 floors, drawn as 7; The Armature at 44 Hanover St is 3 to 8, drawn as 6). Only the Winter Street Townhomes have their real shape. There, sizes are from the plans, heights and front colors are read off the architect's street view, and the back and end walls are a guess.
+- The state has no aerial photo of Portland newer than 2022, so nothing built since can be checked from above.
 - `roofs.py` tries several ways to draw each roof (flat, pitched, detailed, stepped) on half the laser points, keeps the one that best predicts the other half, then redraws it with all of them. `detailed` is what gives houses their dormers, porches and ells. That tests the fit, not the scan. Independent check: the cathedral spire measures 209 ft against a published 204. Some published heights look wrong (One Monument Square: 110 published, about 144 scanned).
-- Elsewhere heights are estimated from floor counts, homes per lot, assessed value or a typical height. The city's `SQFT` field is lot size, not floor area.
+- `city.json` still holds the older guesses, from floor counts, homes per lot, assessed value or a typical height. The page only uses them where nothing above applies. The city's `SQFT` field is lot size, not floor area.
 - The traffic model was tuned to the same counts it is compared with, so its R² of 0.97 shows fit, not predictive power. It is weakest on I-295 ramps.
 - It keeps the number of car trips fixed. Nobody switches to the bus, cancels a trip or travels at another time.
 - The hourly pattern is a typical city pattern, not measured in Portland.

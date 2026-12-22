@@ -45,6 +45,7 @@ The live site is https://thfremont09-oss.github.io/portland-3d-sim/, served by G
     node scripts/calibrate.mjs
     python3 scripts/parking.py
     python3 scripts/roofs.py
+    python3 scripts/heights.py
     python3 scripts/fields.py
     python3 scripts/streets.py
     python3 scripts/lots.py
