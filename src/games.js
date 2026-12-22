@@ -38,7 +38,7 @@ function crowd(id) { // where the cars go, and how many curb spaces they take
   return { v, cars, here, take, all, before: all - free.length, off: Math.max(0, here - take - (v.site || 0)) };
 }
 function trips(c, id, way) { // extra trips, as a zone-to-zone table for the hour
-  const v = c.v, od = everydayTrips.slice(), k = prof(way === 'arrive' ? KICK - .6 : KICK + 2.3) / 9, hour = way === 'arrive' ? ARRIVE : LEAVE, spotsAt = new Float64Array(Z0);
+  const v = c.v, od = (hooks.trips?.() || everydayTrips).slice(), k = prof(way === 'arrive' ? KICK - .6 : KICK + 2.3) / 9, hour = way === 'arrive' ? ARRIVE : LEAVE, spotsAt = new Float64Array(Z0);
   const node = z => net.nodes[net.zones[z]].map(q => q / 10);
   for (const o of curbNear(v)) { // curb parkers head for the zone nearest their space
     const n = o.g.spots.filter(p => p.game).length; if (!n) continue;
@@ -57,7 +57,7 @@ function trips(c, id, way) { // extra trips, as a zone-to-zone table for the hou
 }
 const gameCache = new Map();
 async function gameSim(id, changes) {
-  const key = [id, share, S.weekend, [...changes].join()].join('|');
+  const key = [id, share, S.weekend, [...changes].join(), location.hash].join('|');
   const c = crowd(id);
   if (gameCache.has(key)) return { ...gameCache.get(key), c };
   const out = {};
@@ -74,7 +74,7 @@ async function recalc() {
   $('#plan').classList.add('busy');
   await new Promise(r => setTimeout(r));
   if (!game) for (const p of spots) p.game = 0;
-  const next = S.changes.size ? await simulate(S.changes, everydayTrips, 1) : null;
+  const extra = hooks.trips?.(), next = S.changes.size || extra ? await simulate(S.changes, extra || everydayTrips, 1) : null;
   const other = game === 'cass' ? await gameSim('fitz', new Map()) : null;
   const mine = game ? await gameSim(game, S.changes) : {};
   if (id !== run) return;
@@ -157,6 +157,7 @@ function verdict(c, gameOn) {
   const s = c.secs, busy = c.up.length, quiet = c.down.length;
   if (s > 3) return ['more', s > 25 ? 'A lot more traffic' : 'More traffic'];
   if (s < -3) return ['less', 'Less traffic'];
+  if (!S.changes.size && busy) return ['more', 'A bit more traffic nearby'];
   return ['same', busy || quiet ? 'About the same overall, but it moves around' : 'No real change'];
 }
 function story() {
@@ -169,9 +170,10 @@ function story() {
   }
   const c = compare(base, S.after), v = verdict(c, !!s), same = Math.abs(c.secs) < 3;
   if (s) out.push(`In ${PHASE[phase][2]}, about <b>${num(round(sims.c.here * (phase === 'arrive' ? ARRIVE : LEAVE)))} extra cars</b> ${phase === 'arrive' ? 'head for' : 'leave'} ${esc(sims.c.v.name)}.`);
+  const built = hooks.plans?.().reduce((t, l) => t + l.trips, 0) || 0; if (!s && Math.abs(built) >= 1) out.push(`New buildings ${built > 0 ? 'add' : 'remove'} about <b>${num(Math.round(Math.abs(built)))} car trips</b> in the busiest hour.`);
   if (!same) out.push(`An ordinary trip takes about ${secsText(c.secs)} ${c.secs > 0 ? 'longer' : 'less'}.`);
   else if (s) out.push('Away from the stadium, an ordinary trip takes about as long as usual.');
-  else if (c.up.length || c.down.length) out.push('Drivers find other ways around, so the average trip takes about as long as before.');
+  else if (c.up.length || c.down.length) out.push(S.changes.size ? 'Drivers find other ways around, so the average trip takes about as long as before.' : 'The average trip takes about as long as before.');
   if (c.up[0]) out.push(`${st(c.up[0])} gets the busiest bump: about ${num(round(c.up[0].d))} more cars an hour${pct(c.up[0].a, c.up[0].b) === null ? '' : ` (${words(pct(c.up[0].a, c.up[0].b))})`}.`);
   if (c.down[0] && !s) out.push(`${list(c.down.slice(0, 2).map(st))} ${c.down.length > 1 ? 'get' : 'gets'} quieter.`);
   if (c.lost > 1) out.push(`About ${num(round(c.lost))} trips an hour can't get where they're going by car.`);
@@ -198,15 +200,16 @@ const PRE = [
   ['Close Exchange Street', 'An Old Port block for walking only', e => e.n === 'Exchange St', 'closed', 'Exchange St closed'],
 ];
 export function panel() {
-  const box = $('#planbody'), n = S.labels.length + (game ? 1 : 0);
+  const box = $('#planbody'), mine = hooks.plans?.() || [], n = S.labels.length + mine.length + (game ? 1 : 0);
   $('#count').textContent = n || ''; $('#count').hidden = !n;
-  const busy = (S.changes.size && !peakAfter) || (game && !sims.arrive), t = !busy && story();
+  const busy = ((S.changes.size || mine.length) && !peakAfter) || (game && !sims.arrive), t = !busy && story();
   const seg = (attr, list, on) => `<div class="seg" role="group">${list.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>`;
   const bar = (o, top) => `<li><button data-street="${o.i}"><span>${esc(o.n)}</span><i><u class="${o.d > 0 ? 'up' : 'dn'}" style="width:${Math.max(4, Math.abs(o.d) / top * 100)}%"></u></i><b>${num(round(Math.abs(o.d)))} ${o.d > 0 ? 'more' : 'fewer'}</b></button></li>`;
   const c = t?.c, top = c ? Math.max(1, c.up[0]?.d || 0, -(c.down[0]?.d || 0)) : 1;
   const pick = `<h3>Hearts of Pine game day</h3>${seg('game', [['', 'No game'], ['fitz', 'Fitzpatrick'], ['cass', 'Cassidy Pt']], game || '')}`;
   box.innerHTML = `
     ${game ? pick + seg('phase', Object.entries(PHASE).map(([k, v]) => [k, v[1]]), phase) : ''}
+    ${mine.length ? `<ul class="chgs">${mine.map((l, i) => `<li><button class="go2" data-plan="${i}">${esc(l.text)}</button><button data-unplan="${i}" aria-label="Remove ${esc(l.text)}"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></li>`).join('')}</ul>` : ''}
     ${S.labels.length ? `<ul class="chgs">${S.labels.map((l, i) => `<li>${esc(l.text)}<button data-rm="${i}" aria-label="Remove ${esc(l.text)}"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></li>`).join('')}</ul>` : ''}
     ${busy ? '<p class="lead" role="status">Rerouting traffic…</p>' : ''}
     ${t ? `<div class="story ${t.v[0]}" role="status"><h3>${t.v[0] === 'more' ? '▲ ' : t.v[0] === 'less' ? '▼ ' : ''}${t.v[1]}</h3>${t.p.filter(Boolean).map(x => `<p>${x}</p>`).join('')}</div>` : ''}
@@ -216,10 +219,11 @@ export function panel() {
     ${game ? `${busy ? '' : versus()}<label class="rng">Fans who come by car <b>${Math.round(share * 100)}%</b><input type="range" id="share" min="20" max="95" step="5" value="${Math.round(share * 100)}"></label>
       <p class="note">${game === 'fitz' ? 'A sold-out game as things are today, with 6,240 fans.' : 'A full house of 10,000 at the proposed stadium. On days without a game, a stadium adds almost no cars.'} ${VENUES[game].where} Nobody has published how many fans drive, so that slider is a guess. Backups at lights and crowds crossing streets aren't modeled, so real delays could be longer.</p>`
       : `${pick}${S.labels.length ? '' : '<p class="lead">Compare a normal night with a game today, or at the proposed stadium.</p>'}`}
-    ${S.labels.length ? '' : `<h3>Street changes</h3><p class="lead">Pick one, or click any street.</p><ul class="pre">${PRE.map((p, i) => `<li><button data-pre="${i}"><strong>${p[0]}</strong><span>${p[1]}</span></button></li>`).join('')}</ul>`}
-    ${S.after ? '<p class="note"><strong>An estimate, not a forecast.</strong> It assumes people still make the same trips by car and take the quickest way.</p>' : ''}`;
+    ${S.labels.length ? '' : `<h3>New buildings</h3><p class="lead">Click any lot, then “Put a building here”.</p><h3>Street changes</h3><p class="lead">Pick one, or click any street.</p><ul class="pre">${PRE.map((p, i) => `<li><button data-pre="${i}"><strong>${p[0]}</strong><span>${p[1]}</span></button></li>`).join('')}</ul>`}
+    ${S.after ? `<p class="note"><strong>An estimate, not a forecast.</strong> It assumes people still make the same trips by car and take the quickest way.${mine.length ? ' New buildings add trips at national average rates.' : ''}</p>` : ''}`;
   const on = (q, f) => box.querySelectorAll(q).forEach(b => b.onclick = () => f(b));
   on('[data-pre]', b => { const p = PRE[b.dataset.pre]; S.want = 'diff'; change(net.edges.flatMap((e, i) => p[2](e) ? [i] : []), p[3], p[4]); setMode('traffic'); });
+  on('[data-plan]', b => mine[b.dataset.plan].open()); on('[data-unplan]', b => mine[b.dataset.unplan].remove());
   on('[data-rm]', b => { const l = S.labels[b.dataset.rm]; S.undo = (S.undo || []).concat([[new Map(S.changes), S.labels.slice()]]); l.ids.forEach(e => S.changes.delete(e)); S.labels = S.labels.filter(x => x !== l); S.want = S.view === 'diff' ? 'diff' : null; recalc(); });
   on('[data-view]', b => { S.view = b.dataset.view; if (S.mode !== 'traffic') setMode('traffic'); apply(); });
   on('[data-game]', b => setGame(b.dataset.game || null));
