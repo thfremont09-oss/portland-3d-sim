@@ -19,6 +19,8 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/games.js`: the "Try a change" panel, Hearts of Pine game days, and the plain-words summary of what a change does
 - `src/parking.js`: street parking. Parked cars join and leave the moving traffic.
 - `src/planning.js`: height limits, allowed uses, planning issues and stand-in buildings
+- `src/stadium.js`: the proposed Cassidy Point stadium, modeled by hand from the club's December 2026 drawings (heartsofpine.com/cassidypoint, by SMRT and Gensler). It is built the first time it is shown, hides the five buildings it would replace, and levels the ground under itself while it shows. It also lists every seat, for the crowd. Don't copy the drawings into the repo: they are copyrighted
+- `src/sports.js`: pickup games on the real fields and courts, and players and fans on game days. It borrows `figure`, `closeUp` and `cloth` from `src/people.js`. Each position is a formula of the time, so there is no state to keep. `playing(hour, ...)` decides which fields are busy: at least two from early morning to about 11:20 PM, then only the lit sand courts, until 1 AM. Fans are one drawing call per stand. Phones draw half of them
 - `src/fields.js` and `public/data/fields.json`: sports fields, courts, stands, outfield walls and light towers, made by `scripts/fields.py`. Outlines are from OpenStreetMap (credit required, it's on the About panel), markings were read by eye from the state's 2022 aerial photo, heights are from the laser scan. It also levels the hills under the big fields.
 - `src/streets.js` and `public/data/streets.json`: real pavement, sidewalks, crosswalks, lane lines, arrows, signal poles, flashers and stop signs, made by `scripts/streets.py`. It also says which corners have traffic lights and which have stop signs, and the moving cars obey it. In the Traffic and Parking views the colored streets from `net.json` are drawn over it.
 - `src/lots.js` and `public/data/lots.json`: parking lots, driveways and private lanes, made by `scripts/lots.py`. Outlines are the city's. Rows of spaces are found in the 2022 aerial photo (downloaded to `raw/photo/`). The parked cars are simulated.
@@ -120,7 +122,8 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 - Street parking is simulated, not live. Where people can park comes from the city's 2017-2018 sign survey. Spaces on a crosswalk, at a corner or where a car can't fit are left out (7,650 left of 8,776). How full it gets is a typical pattern.
 - Game days: crowds and kickoff are sourced. The share of fans who drive (70%), people per car (2.5) and arrival timing are assumptions. Backups at lights are not modeled.
 - The West Commercial Street inset on the Height Map was not matched to lots. Setbacks and lot coverage are not in yet.
-- The stadium at Cassidy Point is a stand-in. Its size, height and spot are our guess.
+- The stadium at Cassidy Point follows the club's conceptual drawings. Its position comes from matching their aerial view to three real buildings (the field came out 107 by 64 m, about right for soccer). Heights, seat counts and anything the drawings don't show are our estimate. No plans with measurements have been published.
+- Pickup games, players, watchers and fans are made up and feed nothing else. Hadlock Field stays empty. Which courts have lights: the Deering Oaks sand (pole in the 2020 scan and 2022 photo), the basketball courts beside it (pole in the photo, height guessed) and Fitzpatrick. The two volleyball nets are placed by guess.
 - Issues people add are saved only on the claude.ai page, in its database (collection `issues`). Anywhere else they last until reload.
 
 ## Next up

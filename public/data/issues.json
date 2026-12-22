@@ -30,6 +30,10 @@
   ],
   "links": [
    [
+    "The club: Cassidy Point",
+    "https://www.heartsofpine.com/cassidypoint/"
+   ],
+   [
     "Bangor Daily News",
     "https://www.bangordailynews.com/2026/12/09/portland/portland-government/portland-maine-hearts-of-pine-cassidy-point-planning-board-rezoning-vote/"
    ],
@@ -44,10 +48,10 @@
   ],
   "shape": {
    "kind": "stadium",
-   "x": -1222,
-   "z": 1864,
-   "turn": 2.67,
-   "note": "A stand-in, not the club's design. Its size, height and exact spot on the lot are our guess."
+   "x": -1321.3,
+   "z": 1743.8,
+   "turn": 1.2257,
+   "note": "Modeled from the club's own drawings by SMRT and Gensler (December 2026), which are \"conceptual and subject to change\". The field's place was measured from their aerial view. Heights are our estimate, since none are published."
   }
  },
  {

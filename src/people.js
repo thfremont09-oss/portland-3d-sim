@@ -14,7 +14,7 @@ const rgbs = list => list.map(c => new THREE.Color(c));
 const MAX = 9000, CLOSE = 220, FACE = 34, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
 
-function figure(far) {
+export function figure(far) {
   const parts = [], add = (g, part, x, y, z, swing = 0) => {
     g = g.toNonIndexed().translate(x, y, z); g.deleteAttribute('uv'); const n = g.attributes.position.count;
     g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('swing', new THREE.BufferAttribute(new Float32Array(n).fill(swing), 1)); parts.push(g);
@@ -31,7 +31,7 @@ function figure(far) {
   }
   return mergeGeometries(parts);
 }
-function closeUp() {                             // the same person with a shaped body and a face, for anyone near the camera
+export function closeUp() {                             // the same person with a shaped body and a face, for anyone near the camera
   const parts = [], add = (g, part, swing = 0) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const n = g.attributes.position.count; g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('swing', new THREE.BufferAttribute(new Float32Array(n).fill(swing), 1)); parts.push(g); };
   const lathe = (P, seg, sx, sz) => { const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r, y)), seg); g.scale(sx, 1, sz); g.computeVertexNormals(); return g; }, ball = (r, x, y, z, a, b, c, seg = 10) => new THREE.SphereGeometry(r, seg, Math.max(5, seg * .7 | 0)).scale(a, b, c).translate(x, y, z);
   const tube = (P, seg = 9) => { const c = new THREE.CatmullRomCurve3(P.map(p => new THREE.Vector3(p[0], p[1], p[2]))), g = new THREE.TubeGeometry(c, 8, 1, seg, false), q = g.attributes.position, n = seg + 1; for (let i = 0; i <= 8; i++) { const o = c.getPointAt(i / 8), t = i / 8 * (P.length - 1), k = Math.min(P.length - 2, t | 0), r = P[k][3] + (P[k + 1][3] - P[k][3]) * (t - k); for (let j = 0; j < n; j++) { const v = i * n + j; q.setXYZ(v, o.x + (q.getX(v) - o.x) * r, o.y + (q.getY(v) - o.y) * r, o.z + (q.getZ(v) - o.z) * r); } } return g; };
@@ -45,7 +45,7 @@ function closeUp() {                             // the same person with a shape
   add(new THREE.SphereGeometry(.108, 16, 9, 0, 6.2832, 0, 1.72).scale(1.02, 1.2, .86).rotateZ(.5).translate(-.012, 1.672, 0), HAIRY); add(ball(.095, -.045, 1.56, 0, .75, 1.75, .95, 10), LONG); add(ball(.12, -.17, 1.2, 0, .62, 1.55, 1.15, 10), BAG);
   return mergeGeometries(parts);
 }
-function cloth(shade, night) {
+export function cloth(shade, night) {
   const m = shade ? new THREE.MeshDepthMaterial() : new THREE.MeshStandardMaterial({ roughness: .85 });
   m.onBeforeCompile = s => {
     if (!shade) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float night;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (vColor.rgb * .8 + .06) * vec3(1., .78, .52) * night * .42;');
