@@ -37,7 +37,7 @@ const mesh = (b, mat) => { const m = new THREE.Mesh(b.build(), mat); m.receiveSh
 const tar = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), pale = new THREE.MeshStandardMaterial({ color: '#b2b8b8', roughness: .95 }); snowy(tar, .6);
 const surface = mesh(ground, tar), marks = mesh(lines, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
 for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.setColorAt(0, new THREE.Color()); if (all.length) group.add(m); return m; }).filter(m => m.all.length);
-scene.add(group);
+scene.add(group); hooks.flats = () => [surface.geometry, marks.geometry];   // the stadium levels these where it stands
 
 const level = s => share(s.home ? HOME : WORK, S.hour) * (S.weekend && !s.home ? .72 : 1);
 let was = '', now = null;

@@ -14,7 +14,7 @@ const rgbs = list => list.map(c => new THREE.Color(c));
 const MAX = 9000, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
 
-function figure(far) {
+export function figure(far) {
   const parts = [], add = (g, part, x, y, z, swing = 0) => {
     g = g.toNonIndexed().translate(x, y, z); g.deleteAttribute('uv'); const n = g.attributes.position.count;
     g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('swing', new THREE.BufferAttribute(new Float32Array(n).fill(swing), 1)); parts.push(g);
@@ -31,7 +31,7 @@ function figure(far) {
   }
   return mergeGeometries(parts);
 }
-function cloth(shade, night) {
+export function cloth(shade, night) {
   const m = shade ? new THREE.MeshDepthMaterial() : new THREE.MeshStandardMaterial({ roughness: .85 });
   m.onBeforeCompile = s => {
     if (!shade) s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float night;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (vColor.rgb * .8 + .06) * vec3(1., .78, .52) * night * .42;');

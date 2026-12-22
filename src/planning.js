@@ -3,8 +3,9 @@
 // people who can edit the page can add their own, saved in the page's database on claude.ai.
 import * as THREE from 'three';
 import { Mesh3, rgb, pts } from './city.js';
-import { S, hooks, ready, redraw, $, esc, num, small, row, parcels, B, T, scene, cam, ctl, select, goTo, inspect } from './main.js';
+import { S, hooks, ready, redraw, $, esc, num, small, row, parcels, B, T, scene, cam, ctl, select, goTo, inspect, snowy } from './main.js';
 import { load, clamp } from './parking.js';
+import { makeStadium, onSite } from './stadium.js';
 
 const [rules, shipped] = await Promise.all([load('rules.json'), load('issues.json')]);
 await ready;
@@ -56,35 +57,21 @@ function block(p, ft, color, mat) {
   const m = new THREE.Mesh(b.build(), mat); m.renderOrder = 4; m.castShadow = mat === solid;
   ghostGroup.add(m);
 }
-// A plain bowl with a marked field. A stand-in, not the club's design.
-function stadium({ x, z, turn, w = 76, d = 54, ft = 45 }) {
-  const b = new Mesh3(), N = 56, base = Math.max(T.h(x, z), 3) + .4, h = ft * .3048, co = Math.cos(turn), si = Math.sin(turn);
-  const at = (u, v) => [x + u * co - v * si, z + u * si + v * co];
-  const round = (k, a, c) => { const t = k / N * 6.28318, f = v => Math.sign(v) * Math.abs(v) ** .62; return at(a * f(Math.cos(t)), c * f(Math.sin(t))); };
-  const band = (a0, c0, y0, a1, c1, y1, col) => {
-    const c = rgb(col), st = b.count;
-    for (let k = 0; k <= N; k++) { const p = round(k, a0, c0), q = round(k, a1, c1), nx = y1 === y0 ? 0 : (p[0] - x) / a0, nz = y1 === y0 ? 0 : (p[1] - z) / c0; b.v(p[0], base + y0, p[1], nx, .6, nz, c); b.v(q[0], base + y1, q[1], nx, .6, nz, c); if (k) { const i = st + k * 2; b.tri(i - 2, i - 1, i); b.tri(i, i - 1, i + 1); } }
-  };
-  band(w, d, -4, w, d, h, '#d9dcd8'); band(w, d, h, w - 3, d - 3, h, '#f3f2ec');
-  for (let r = 0; r < 6; r++) { const f = r / 6, g = (r + 1) / 6, ia = 60, ic = 40; band(w - 3 + (ia - w + 3) * f, d - 3 + (ic - d + 3) * f, h * (1 - f) , w - 3 + (ia - w + 3) * g, d - 3 + (ic - d + 3) * g, h * (1 - g) + .4, r % 2 ? '#2f5d50' : '#3d7263'); }
-  const quad = (u0, v0, u1, v1, y, col) => { const c = rgb(col), p = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(q => at(...q)).map(q => b.v(q[0], base + y, q[1], 0, 1, 0, c)); b.tri(p[0], p[2], p[1]); b.tri(p[0], p[3], p[2]); };
-  band(60, 40, .3, .01, .01, .3, '#5f7f52');
-  for (let i = 0; i < 10; i++) quad(-52.5 + i * 10.5, -34, -42 + i * 10.5, 34, .42, i % 2 ? '#5b9a45' : '#67a950');
-  const line = (a, c, e, g) => quad(a, c, e, g, .5, '#f4f4ee');
-  line(-52.5, -34, 52.5, -33.6); line(-52.5, 33.6, 52.5, 34); line(-52.5, -34, -52.1, 34); line(52.1, -34, 52.5, 34); line(-.2, -34, .2, 34);
-  for (const s of [-1, 1]) { line(s * 36, -20, s * 36.4, 20); line(Math.min(s * 36, s * 52.5), -20, Math.max(s * 36, s * 52.5), -19.6); line(Math.min(s * 36, s * 52.5), 19.6, Math.max(s * 36, s * 52.5), 20); }
-  for (let k = 0; k < 28; k++) { const t = k / 28 * 6.28318, u = Math.cos(t) * 9.1, v = Math.sin(t) * 9.1; line(u - .35, v - .35, u + .35, v + .35); }
-  const m = new THREE.Mesh(b.build(), solid); m.castShadow = m.receiveShadow = true; ghostGroup.add(m);
+// The Cassidy Point stadium: src/stadium.js. Built the first time someone asks to see it.
+let arena = null;
+export const stadium = () => arena?.group.visible ? arena : null;
+function showStadium(on) {
+  if (on && !arena) { arena = makeStadium(T, small, snowy); scene.add(arena.group); arena.group.visible = false; }
+  if (!arena || arena.group.visible === on) return;
+  arena.group.visible = on; on ? arena.dig([T.geo, ...(hooks.flats?.() || [])]) : arena.fill();
 }
 const geo = B.geo.attributes.position, hidden = new Map();
-const inStadium = (s, x, z) => { const dx = x - s.x, dz = z - s.z, c = Math.cos(s.turn), k = Math.sin(s.turn); return Math.abs(dx * c + dz * k) < 79 && Math.abs(dz * c - dx * k) < 57; };
 function clearUnder(shape) { // buildings standing where a stand-in goes are hidden while it shows
   for (const [b, ys] of hidden) { for (let i = b.start; i < b.end; i++) geo.setY(i, ys[i - b.start]); }
   const had = hidden.size; hidden.clear();
   if (hooks.built?.any()) for (const b of B.list) if (hooks.built.hides(b)) { const ys = []; for (let i = b.start; i < b.end; i++) { ys.push(geo.getY(i)); geo.setY(i, -60); } hidden.set(b, ys); }
   for (const s of shape) for (const b of B.list) {
-    const under = q => inStadium(s, q[0], q[1]);
-    const hit = s.kind === 'stadium' ? b.ring.some(under) : b.p === s.p;
+    const hit = s.kind === 'stadium' ? b.ring.some(q => onSite(q[0], q[1])) : b.p === s.p;
     if (!hit || hidden.has(b)) continue;
     const ys = []; for (let i = b.start; i < b.end; i++) { ys.push(geo.getY(i)); geo.setY(i, -60); }
     hidden.set(b, ys);
@@ -97,10 +84,10 @@ export function ghosts() {
   const under = [];
   for (const it of issues) {
     if (!it.shape || !shown.has(it.id) || it.p < 0) continue;
-    if (it.shape.kind === 'stadium') { stadium(it.shape); under.push(it.shape); }
+    if (it.shape.kind === 'stadium') under.push(it.shape);
     else if (it.shape.ft > 0) { block(parcels[it.p], it.shape.ft, '#c21583', glass); }
   }
-  clearUnder(under); hooks.covered = under.length || hooks.built?.any() ? (x, z) => under.some(s => inStadium(s, x, z)) || hooks.built.covers(x, z) : null; hooks.ghosts?.();   // no parked cars on a stand-in's field
+  showStadium(under.length > 0); clearUnder(under); hooks.covered = under.length || hooks.built?.any() ? (x, z) => under.length > 0 && onSite(x, z) || hooks.built.covers(x, z) : null; hooks.ghosts?.();   // no parked cars on a stand-in's field
   if (boxOn && S.sel?.kind === 'lot' && S.sel.p >= 0) { const l = limit(S.sel.p); if (l.ft) block(parcels[S.sel.p], l.ft, '#0b7f8f', glass); }
   redraw();
 }
@@ -147,7 +134,7 @@ export function issueCard(sel) {
     ${i.steps?.length ? `<ol class="steps">${i.steps.map(s => `<li><b>${when(s[0])}</b> ${esc(s[1])}</li>`).join('')}</ol>` : ''}${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ''}
     ${i.shape?.kind === 'stadium' ? `<h3>See the traffic</h3><div class="seg two-up"><button data-day="" aria-pressed="${hooks.game?.() !== 'cass'}">No game</button><button data-day="cass" aria-pressed="${hooks.game?.() === 'cass'}">Game day</button></div>` : ''}
     ${li('Reasons given for it', i.pro)}${li('Reasons given against it', i.con)}
-    ${i.shape ? `<label class="check"><input type="checkbox" data-show="${esc(i.id)}" ${shown.has(i.id) ? 'checked' : ''}> Show a stand-in on the map</label><p class="note">${esc(i.shape.note || `A plain block ${i.shape.ft} ft tall that fills the whole lot. A real building would be smaller.`)}</p>` : ''}
+    ${i.shape ? `<label class="check"><input type="checkbox" data-show="${esc(i.id)}" ${shown.has(i.id) ? 'checked' : ''}> ${i.shape.kind === "stadium" ? "Show it on the map" : "Show a stand-in on the map"}</label><p class="note">${esc(i.shape.note || `A plain block ${i.shape.ft} ft tall that fills the whole lot. A real building would be smaller.`)}</p>` : ''}
     <p class="src">${(i.links || []).filter(l => safeUrl(l[1])).map(l => `<a href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}<button class="link" data-edit="${esc(i.id)}">Edit</button></p></section>`).join(''));
   $('#info').querySelectorAll('[data-show]').forEach(c => c.onchange = () => { c.checked ? shown.add(c.dataset.show) : shown.delete(c.dataset.show); ghosts(); });
   $('#info').querySelectorAll('[data-day]').forEach(b => b.onclick = () => { hooks.setGame(b.dataset.day || null); toggle('plan'); inspect(); });

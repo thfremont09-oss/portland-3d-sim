@@ -12,7 +12,7 @@ const V = new THREE.Vector3();
 const VENUES = {
   fitz: { name: 'Fitzpatrick Stadium', tag: 'now', x: -1042, z: 38, fans: 6240, away: .3, lots: [[84, 2], [86, 2], [88, 1.5], [89, 1.5], [103, 1], [101, 1], [87, 1]],
     where: 'About 3 in 10 cars are assumed to park at the USM garage, which is off the peninsula, so they are left out.' },
-  cass: { name: 'Cassidy Point', tag: 'proposed', x: -1235, z: 1800, fans: 10000, away: 0, site: 250, near: 1500, lots: [[109, 3], [110, 1], [111, 1], [108, 3], [98, .6], [95, .6], [94, .6]],
+  cass: { name: 'Cassidy Point', tag: 'proposed', x: -1321, z: 1744, fans: 10000, away: 0, site: 250, near: 1500, lots: [[109, 3], [110, 1], [111, 1], [108, 3], [98, .6], [95, .6], [94, .6]],
     where: 'The club has talked about 250 spaces on site and about 1,500 in nearby lots. Nothing is final.' },
 };
 const KICK = 19, PER_CAR = 2.5, ARRIVE = .7, LEAVE = .85, WALK = 800;
@@ -94,18 +94,20 @@ function apply() {
   useFlows(S.view === 'before' || !S.after ? base : S.after);
   refresh(); panel();
 }
+let raised = false; // did a game day put the Cassidy Point stadium on the map?
 let usual = null; // the clock, day and season to go back to
 const setDay = w => { if ((w === 'weekend') !== S.weekend) { $('#wk').value = w; $('#wk').dispatchEvent(new Event('change')); } };
 function setGame(id) {
   if (id && !game) usual = { hour: S.hour, day: S.weekend ? 'weekend' : 'weekday', season: S.season, mode: S.mode };
   const was = game; game = id; sims = {};
+  if (id !== 'cass' && raised) { raised = false; shown.delete('cassidy'); ghosts(); }
   if (id) {
     if (!was) { setDay('weekend'); if (/winter|fall/.test(S.season)) setSeason('summer'); }
     if (phaseAt(S.hour) === null) setTime(PHASE.arrive[0]);
     S.want = 'diff'; setMode('traffic');
-    if (id === 'cass') { shown.add('cassidy'); ghosts(); }
+    if (id === 'cass' && !shown.has('cassidy')) { raised = true; shown.add('cassidy'); ghosts(); }
     const v = VENUES[id];
-    goTo([[v.x + (small ? 0 : 60), 0, v.z - (id === 'cass' ? 230 : 0)], small ? 2100 : 1500, .82, -.35]);
+    goTo([[v.x + (small ? 0 : 60), 0, v.z - (id === 'cass' ? 180 : 0)], small ? 2100 : 1500, .82, -.35]);
   } else if (usual) {
     setSeason(usual.season); setDay(usual.day); setTime(usual.hour);
     if (!S.changes.size) setMode(usual.mode);
@@ -210,6 +212,7 @@ export function panel() {
   const pick = `<h3>Hearts of Pine game day</h3>${seg('game', [['', 'No game'], ['fitz', 'Fitzpatrick'], ['cass', 'Cassidy Pt']], game || '')}`;
   box.innerHTML = `
     ${game ? pick + seg('phase', Object.entries(PHASE).map(([k, v]) => [k, v[1]]), phase) : ''}
+    ${game ? '<button class="add" id="watch" style="margin-bottom:10px">Watch the game</button>' : ''}
     ${mine.length ? `<ul class="chgs">${mine.map((l, i) => `<li><button class="go2" data-plan="${i}">${esc(l.text)}</button><button data-unplan="${i}" aria-label="Remove ${esc(l.text)}"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></li>`).join('')}</ul>` : ''}
     ${S.labels.length ? `<ul class="chgs">${S.labels.map((l, i) => `<li>${esc(l.text)}<button data-rm="${i}" aria-label="Remove ${esc(l.text)}"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></li>`).join('')}</ul>` : ''}
     ${busy ? '<p class="lead" role="status">Rerouting traffic…</p>' : ''}
@@ -228,6 +231,7 @@ export function panel() {
   on('[data-plan]', b => mine[b.dataset.plan].open()); on('[data-unplan]', b => mine[b.dataset.unplan].remove());
   on('[data-rm]', b => { const l = S.labels[b.dataset.rm]; S.undo = (S.undo || []).concat([[new Map(S.changes), S.labels.slice()]]); l.ids.forEach(e => S.changes.delete(e)); S.labels = S.labels.filter(x => x !== l); S.want = S.view === 'diff' ? 'diff' : null; recalc(); });
   on('[data-view]', b => { S.view = b.dataset.view; if (S.mode !== 'traffic') setMode('traffic'); apply(); });
+  if (game) $('#watch').onclick = () => hooks.watch(game);
   on('[data-game]', b => setGame(b.dataset.game || null));
   on('[data-phase]', b => { S.want = 'diff'; setTime(PHASE[b.dataset.phase][0]); if (phaseAt(S.hour) === phase) apply(); });
   on('[data-street]', b => { const e = +b.dataset.street, P = net.edges[e].P, m = P[P.length >> 1]; select({ kind: 'street', e }); goTo([[m[0], 0, m[1]], 700, .9, ctl.getAzimuthalAngle()]); });
