@@ -57,7 +57,7 @@ function trips(c, id, way) { // extra trips, as a zone-to-zone table for the hou
 }
 const gameCache = new Map();
 async function gameSim(id, changes) {
-  const key = [id, share, S.weekend, [...changes].join(), location.hash].join('|');
+  const key = [id, share, S.weekend, [...changes].join(), hooks.planLink?.()].join('|');
   const c = crowd(id);
   if (gameCache.has(key)) return { ...gameCache.get(key), c };
   const out = {};
