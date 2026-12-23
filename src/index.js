@@ -1,5 +1,5 @@
 // Entry point. main.js draws the city; the others add to it through `hooks`.
-import { S, hooks, sec, $, cam } from './main.js';
+import { S, hooks, sec, $, cam, scene, uni, drafting } from './main.js';
 import * as parking from './parking.js';
 import * as planning from './planning.js';
 import * as games from './games.js';
@@ -12,6 +12,9 @@ import * as sound from './sound.js';
 import * as sports from './sports.js';
 import * as views from './views.js';
 import * as menu from './menu.js';
+import { Gulls } from './gulls.js';
+
+const gulls = new Gulls(scene);
 
 hooks.card = sel => {
   if (sel?.kind === 'lot' && sel.p >= 0) { planning.rulesCard(sel); planning.issueCard(sel); $('#info dl')?.insertAdjacentHTML('beforeend', lots.lotParking(sel.p)); build.card(sel); }
@@ -22,7 +25,7 @@ hooks.card = sel => {
 };
 hooks.legend = mode => mode === 'heights' ? planning.heightLegend() : parking.parkingLegend();
 hooks.changed = () => { parking.settle(); parking.afterParking(); };
-hooks.frame = (dt, dist) => { games.gameFrame(); parking.parkingFrame(dt, dist); planning.pinFrame(); build.gripFrame(); lots.lotsFrame(dist, cam.position); sports.sportsFrame(dt, dist); sound.tick(dt, dist); };
+hooks.frame = (dt, dist) => { games.gameFrame(); parking.parkingFrame(dt, dist); planning.pinFrame(); build.gripFrame(); lots.lotsFrame(dist, cam.position); sports.sportsFrame(dt, dist); sound.tick(dt, dist); gulls.update(uni.time.value, cam.position, S.mode === 'model' && !drafting() && uni.night.value < .5); };
 hooks.ghosts = () => lots.fillLots();
 $('#info').addEventListener('change', e => { if (e.target.id === 'whole') $('#parkhere').innerHTML = parking.streetParking(S.sel.e); });
 
