@@ -101,12 +101,19 @@ if(vL.z<0.){                                              // roofs and trim
   }
 }`;
 
+// For history.js: a building rises out of the ground during the year before `uY` reaches the year it was built.
+// born = [year * 2, plus 1 if the year is shaky; ground height in cm, plus 20 m]. Nothing happens while uY is 0, which is today.
+const BORN = '\nattribute vec2 born;varying float vOld;uniform float uY;\n';
+const RISE = 'vOld=0.;if(uY>0.){ float yr=floor(born.x*.5),up=smoothstep(0.,1.,uY-yr+1.),lo=born.y*.01-20.; vOld=mod(born.x,2.); transformed=up<=0.?vec3(0.,-60.,0.):vec3(transformed.x,lo+(transformed.y-lo)*up,transformed.z); }';
+export function risen(uni) {                     // the same for shadows
+  const m = new THREE.MeshDepthMaterial(); m.onBeforeCompile = s => { s.uniforms.uY = uni.year; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + BORN).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + RISE); }; return m;
+}
 export function facade(uni) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uN: uni.night, uS: uni.snow, uP: uni.plan }, sky);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 wall,cut;varying vec4 vL,vC;varying vec3 vNw;varying float vUp;varying vec3 vWP;flat varying float vK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL=wall;vC=cut;vNw=normal;vUp=normal.y;vK=wall.w;vWP=(modelMatrix*vec4(position,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>' + HEAD).replace('#include <color_fragment>', '#include <color_fragment>' + PAINT)
+    Object.assign(s.uniforms, { uN: uni.night, uS: uni.snow, uP: uni.plan, uY: uni.year }, sky);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + BORN + 'attribute vec4 wall,cut;varying vec4 vL,vC;varying vec3 vNw;varying float vUp;varying vec3 vWP;flat varying float vK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL=wall;vC=cut;vNw=normal;vUp=normal.y;vK=wall.w;vWP=(modelMatrix*vec4(position,1.)).xyz;' + RISE);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOld;' + HEAD).replace('#include <color_fragment>', '#include <color_fragment>' + PAINT + 'if(vOld>.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.49,.45)+.3*dot(diffuseColor.rgb,vec3(.3,.6,.1)),.72);')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.12,gW);').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(vL.z>0.){ vec3 e=normalize(vec3(-vNw.z,0.,vNw.x)); normal=normalize(normal+(viewMatrix*vec4(e*gB.x+vec3(0.,gB.y,0.),0.)).xyz); }').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=gE;');
   };
   return m;

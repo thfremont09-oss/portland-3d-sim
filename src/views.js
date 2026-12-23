@@ -13,7 +13,7 @@ const NONE = layersOf('model'), body = document.body;
 hooks.tab = function setTab(tab, layers, loading) {
   if (layers) S.layers = layers;
   if (tab === S.tab && !layers) return;
-  close(); S.tab = tab; body.dataset.tab = tab; document.querySelectorAll('#views [data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
+  close(); hooks.leavePast?.(); S.tab = tab; body.dataset.tab = tab; document.querySelectorAll('#views [data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
   $(tab === 'plan' ? '#dockfind' : '#gofind').append($('#find'));
   if (tab === 'city' && S.play === false && S.view === 'before') { S.view = 'after'; hooks.reapply(); }
   if (S.story || S.foot) return;
@@ -45,7 +45,7 @@ function close(back) {
   if (!open) return;
   open.hidden = true; from.setAttribute('aria-expanded', false); if (back) from.focus(); open = from = null;
 }
-hooks.close = () => close(true);
+hooks.close = () => { hooks.leavePast?.(); close(true); };
 for (const [b, p] of POPS) $(b).onclick = () => {
   const again = from === $(b); close(); if (again) return;
   if (S.sel) select(null);
@@ -81,7 +81,7 @@ walk.onclick = () => { if (dragged) { dragged = false; return; } drop([ctl.targe
 
 // ---------------------------------------------------------------- the small card in City
 hooks.place = s => {
-  close(); const p = s.kind === 'lot' && parcels[s.p], b = s.kind === 'lot' && B.list[s.b], e = s.kind === 'street' && net.edges[s.e], line = (t, k) => `<p>${t} ${tag(k)}</p>`;
+  close(); if (S.past) return hooks.pastCard(s); const p = s.kind === 'lot' && parcels[s.p], b = s.kind === 'lot' && B.list[s.b], e = s.kind === 'street' && net.edges[s.e], line = (t, k) => `<p>${t} ${tag(k)}</p>`;
   const name = e ? e.n : p ? p[13] || p[2] || 'Lot without an address' : 'Building', facts = hooks.planAt?.(s.p) ? '<p class="chg">Your what-if building</p>' : e ? line(`About ${num(Math.round(e.v / 100) * 100)} cars a day`, e.m ? 'm' : 'e') : (p?.[7] ? line(`Built in ${p[7]}`, 'c') : '') + (b ? line(`${num(b.h * 3.2808)} feet tall`, HM[b.method][0]) : '');
   $('#info').innerHTML = `<header><div><h2>${esc(name)}</h2>${p && p[13] ? `<p>${esc(p[2])}</p>` : ''}</div><button class="x" id="close" aria-label="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header><div class="facts">${facts}</div><div class="do">${p || e ? `<button class="add" id="here">Stand here</button><button class="back" id="more">${e ? 'Change this street' : 'Plan this lot'}</button>` : ''}</div>`;
   $('#close').onclick = () => select(null); if (!p && !e) return;

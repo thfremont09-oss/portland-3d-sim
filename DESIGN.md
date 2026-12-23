@@ -12,9 +12,10 @@ Not based on UXKIN examples (that library wasn't connected).
 - `public/preview.jpg` is the picture shown when the link is shared. It is this view at 1200 by 630. Take a new one if the view changes.
 
 ## Two tabs
-- **City** is for exploring. The model fills the screen, with one bar of five controls at the bottom. Nothing is colored by data. A click opens a small card. Controls are always dark, so the city stays the bright thing on screen.
+- **City** is for exploring. The model fills the screen, with one bar of six controls at the bottom. Nothing is colored by data. A click opens a small card. Controls are always dark, so the city stays the bright thing on screen.
 - **Planning** is for work. Tools are docked left, details docked right. One land layer and one street layer can be on together, each with its key. It is always drawn in daylight, so colors match the key.
 - Changes made in Planning stay in City, with a note that says so.
+- **History**, opened from the City bar, swaps the bar and the tabs for one panel: the year, a slider over a small chart of when today's buildings went up, jumps to the mapped years, and one line that says what the streets and shore are based on. Buildings with a shaky year are paler. Old streets are one neutral color, because we don't know their paving.
 
 ## Color
 | Token | Light | Dark | Role |

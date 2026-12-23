@@ -17,11 +17,11 @@ import { PALETTES, zoneInfo, useGroup, HOURS } from './rules.js';
 
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), num = n => Math.round(n).toLocaleString('en-US'), usd = n => '$' + num(n);
 const small = matchMedia('(max-width: 760px)').matches, calm = matchMedia('(prefers-reduced-motion: reduce)').matches, test = /shot/.test(location.hash);
-const S = { hour: 16.4, play: false, weekend: false, season: 'fall', mode: 'model', tab: 'city', land: null, street: null, layers: { land: 'zoning', street: null }, sel: null, changes: new Map(), labels: [], view: 'after', live: !calm };
+const S = { hour: 16.4, play: false, weekend: false, season: 'fall', mode: 'model', tab: 'city', land: null, street: null, layers: { land: 'zoning', street: null }, sel: null, changes: new Map(), labels: [], view: 'after', live: !calm, past: null };   // past: the year on the History slider, null for today
 // Filled in by parking.js, planning.js and games.js. main.js calls these when they exist.
 const hooks = { k: 1 };
 let city, parcels, net, tall, sports, streets, corners, T, G, W, B, R, cars, walkers, base, now, od, scene, cam, ren, ctl, sun, hemi, sky, glowing, finish, haze, labels, ground, water, bMat, roadMat, trees, hi, dirty = true, shadowDirty = true, pIndex, bIndex, eIndex;
-const uni = { night: { value: 0 }, snow: { value: 0 }, plan: { value: 0 }, time: { value: 0 } };
+const uni = { night: { value: 0 }, snow: { value: 0 }, plan: { value: 0 }, time: { value: 0 }, year: { value: 0 } };   // year is 0 today
 
 // ---------------------------------------------------------------- load
 async function json(u, share) {
@@ -36,14 +36,14 @@ async function boot() {
   $('#loadn').textContent = 'Raising 4,571 buildings'; await idle();
   T = makeTerrain(city, sports.terrain); W = waterMask(city, T); setupScene();
   ground = makeGround({ ...city, buildings: city.buildings.filter((b, i) => tall.buildings[i] !== 0) }, parcels, T, small ? 2048 : 4096); ground.draw(); ren.initTexture?.(ground.tex);
-  const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0, .2, true); add(new THREE.Mesh(T.geo, tm), 0, 1);
+  const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0, .2, true); old(add(new THREE.Mesh(T.geo, tm), 0, 1));
   add(new THREE.Mesh(makeShore(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: 2 })), 0, 1);
-  B = makeBuildings(city, parcels, T, scan.roofs, net, small, tall.buildings); bMat = facade(uni); for (const g of tiles(B)) add(new THREE.Mesh(g, bMat), 1, 1); json('data/venues.json').then(v => { add(makeSigns(v.venues, B, uni, small), 1, 1); dirty = shadowDirty = true; }).catch(e => console.warn('signs did not load', e)); await idle();
+  B = makeBuildings(city, parcels, T, scan.roofs, net, small, tall.buildings); bMat = facade(uni); for (const g of tiles(B)) blocks.push(old(add(new THREE.Mesh(g, bMat), 1, 1))); json('data/venues.json').then(v => { add(makeSigns(v.venues, B, uni, small), 1, 1); dirty = shadowDirty = true; }).catch(e => console.warn('signs did not load', e)); await idle();
   R = makeStreets(net, T, W, streets.covered, bridges); roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }); surface(roadMat, uni, 1, .26, true); const flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(flat, .7, .2, true); Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: .35, polygonOffsetUnits: 1 });
   R.walkMesh = add(new THREE.Mesh(R.walk, flat), 0, 1); R.mesh = add(new THREE.Mesh(R.road, roadMat), 0, 1); R.markMesh = add(new THREE.Mesh(R.mark, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })), 0, 1); add(new THREE.Mesh(R.deck, new THREE.MeshStandardMaterial({ vertexColors: true, side: 2 })), 1, 1); add(new THREE.Mesh(makeRail(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, side: 2 })), 0, 1);
   const F = makeFields(sports, T), paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(paint, .5); Object.assign(paint, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); add(new THREE.Mesh(F.flat, paint), 0, 1); add(new THREE.Mesh(F.up, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: 2 })), 1, 1);
   corners = makeCorners(streets, { ...T, h: (x, z) => R.lift(x, z) ?? T.h(x, z) }, small); corners.roads.material = roadMat; snowy(corners.sidewalks.material, .7, .2, true); scene.add(corners.group);   // real pavement follows bridge decks
-  trees = new Trees(scene, T, city, uni, small); hi = { g: new THREE.Group() }; scene.add(hi.g);
+  trees = new Trees(scene, T, city, uni, small); trees.sets.flat().forEach(m => m && old(m)); hi = { g: old(new THREE.Group()) }; scene.add(hi.g);
   parcels.forEach((p, i) => { [p[8], p[9], p.net, p.homes] = worth.lots[i] || [0, 0, 0, 0]; }); indexAll(); const b = bytes(net.od), n = net.zones.length; od = new Float64Array(n * n); for (let i = 0; i < n * n; i++) od[i] = (b[i * 2] | b[i * 2 + 1] << 8) / 20;
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();
   cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); cars.ground = (x, z) => (R.lift(x, z) ?? T.h(x, z)) + .36; base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T, uni.night); walkers.solid = (x, z) => buildingAt(x, z).some(i => inRing(B.list[i].ring, x, z)); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
@@ -60,6 +60,7 @@ function tiles({ geo, list }, side = 320) {      // one mesh per block of the ci
   });
 }
 const add = (m, cast, recv) => { m.castShadow = !!cast; m.receiveShadow = !!recv; m.matrixAutoUpdate = false; scene.add(m); return m; };
+const blocks = [], old = m => { m.userData.old = true; return m; };   // `old` marks what history.js keeps on screen in past years
 
 // ---------------------------------------------------------------- scene
 function setupScene() {
@@ -67,8 +68,8 @@ function setupScene() {
   scene = new THREE.Scene(); haze = scene.fog = new THREE.Fog('#cfd9dc', 3500, 11000); cam = new THREE.PerspectiveCamera(32, 1, 4, 16000);
   ctl = new MapControls(cam, $('#c')); Object.assign(ctl, { enableDamping: true, dampingFactor: .09, maxPolarAngle: 1.46, minDistance: 70, maxDistance: 7200, screenSpacePanning: false, zoomToCursor: true, zoomSpeed: 1.3 }); ctl.addEventListener('change', () => { dirty = shadowDirty = true; }); ctl.addEventListener('start', () => { fly = null; });
   hemi = new THREE.HemisphereLight('#dfeaf0', '#8c866f', 1.3); sun = new THREE.DirectionalLight('#fff', 3); sun.castShadow = true; sun.shadow.mapSize.set(small ? 2048 : 4096, small ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .6; scene.add(hemi, sun, sun.target);
-  sky = makeSky(uni); scene.add(sky); glowing = new SkyLight(ren, scene); if (!small) finish = new Finish(ren, city.meta.frame);
-  water = new THREE.Mesh(new THREE.CircleGeometry(12500, 48).rotateX(-Math.PI / 2), makeWater(uni)); water.position.y = .55; water.receiveShadow = true; scene.add(water); addEventListener('resize', size); size();
+  sky = old(makeSky(uni)); scene.add(sky); glowing = new SkyLight(ren, scene); if (!small) finish = new Finish(ren, city.meta.frame);
+  water = new THREE.Mesh(new THREE.CircleGeometry(12500, 48).rotateX(-Math.PI / 2), makeWater(uni)); water.position.y = .55; water.receiveShadow = true; scene.add(old(water)); addEventListener('resize', size); size();
 }
 const shift = { x: 0, y: 0 };
 function frameView(ease = 1) {
@@ -124,7 +125,7 @@ function setMode(m) { const l = layersOf(m); if (drafting()) { S.layers = l; hoo
 function show(l) {
   Object.assign(S, l); const m = S.mode = modeOf(l), k = l.land || (l.street ? 'street' : 'model'); R.road.setIndex(/traffic|parking/.test(m) ? R.all : R.part); document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === l.land || b.dataset.mode === l.street)); const P = p => parcels[p], grey = rgb('#e4e3dc');
   const lot = { model: null, zoning: p => zoneInfo(p[10]).soft, use: p => useGroup(p[3]).soft, value: p => { const v = (p[8] + p[9]) / (p[15] || 1); return v ? '#' + new THREE.Color(...ramp(VAL, Math.log2(v / 45 + 1) / 5)).lerp(new THREE.Color('#fff'), .45).getHexString() : '#dedede'; }, street: () => '#dfe0da', heights: (p, i) => hooks.lotColor?.(i) || '#dedede' }[k];
-  ground.draw(lot); paintBuildings({ model: null, zoning: b => b.p < 0 ? grey : rgb(zoneInfo(P(b.p)[10]).color), use: b => b.p < 0 ? grey : rgb(useGroup(P(b.p)[3]).color), value: b => { const p = P(b.p), v = p && (p[8] + p[9]) / (p[15] || 1); return v ? ramp(VAL, Math.log2(v / 45 + 1) / 5) : grey; }, street: () => rgb('#eeece4'), heights: b => b.p < 0 ? grey : rgb(hooks.lotColor?.(b.p) || '#dedede') }[k]); paintRoads(); trees.on = m === 'model'; legend(); mark(); hooks.layout?.();
+  ground.draw(lot, S.past && hooks.oldGround()); paintBuildings({ model: null, zoning: b => b.p < 0 ? grey : rgb(zoneInfo(P(b.p)[10]).color), use: b => b.p < 0 ? grey : rgb(useGroup(P(b.p)[3]).color), value: b => { const p = P(b.p), v = p && (p[8] + p[9]) / (p[15] || 1); return v ? ramp(VAL, Math.log2(v / 45 + 1) / 5) : grey; }, street: () => rgb('#eeece4'), heights: b => b.p < 0 ? grey : rgb(hooks.lotColor?.(b.p) || '#dedede') }[k]); paintRoads(); trees.on = m === 'model'; legend(); mark(); hooks.layout?.();
 }
 function legend() {
   const L = $('#legend'), sw = (c, t) => `<li><i style="background:${c}"></i>${esc(t)}</li>`, grad = (st, a, b) => `<div class="grad" style="background:linear-gradient(90deg,${st})"></div><div class="ends"><span>${a}</span><span>${b}</span></div>`; L.hidden = S.mode === 'model';
@@ -136,7 +137,8 @@ function legend() {
 // ---------------------------------------------------------------- picking
 function indexAll() {
   const grid = (items, boxOf, cell) => { const m = new Map(); items.forEach((it, i) => { const b = boxOf(it, i); for (let x = Math.floor(b[0] / cell); x <= Math.floor(b[2] / cell); x++) for (let z = Math.floor(b[1] / cell); z <= Math.floor(b[3] / cell); z++) { const k = x * 4096 + z; (m.get(k) || m.set(k, []).get(k)).push(i); } }); return (x, z) => m.get(Math.floor(x / cell) * 4096 + Math.floor(z / cell)) || []; };
-  bIndex = grid(B.list, b => b.box, 30); const bx = P => { const a = P.map(p => p[0]), c = P.map(p => p[1]); return [Math.min(...a), Math.min(...c), Math.max(...a), Math.max(...c)]; }; parcels.forEach(p => { p.R = p[0].map(pts); p.box = bx(p.R.flat()); }); pIndex = grid(parcels, p => p.box, 60); eIndex = grid(net.edges, e => { const b = bx(e.P); return [b[0] - 30, b[1] - 30, b[2] + 30, b[3] + 30]; }, 60);
+  const then = (at, test) => (x, z) => S.past ? at(x, z).filter(i => hooks[test](i)) : at(x, z);   // only what stood in the year shown
+  bIndex = then(grid(B.list, b => b.box, 30), 'stood'); const bx = P => { const a = P.map(p => p[0]), c = P.map(p => p[1]); return [Math.min(...a), Math.min(...c), Math.max(...a), Math.max(...c)]; }; parcels.forEach(p => { p.R = p[0].map(pts); p.box = bx(p.R.flat()); }); pIndex = grid(parcels, p => p.box, 60); eIndex = then(grid(net.edges, e => { const b = bx(e.P); return [b[0] - 30, b[1] - 30, b[2] + 30, b[3] + 30]; }, 60), 'laid');
 }
 const parcelAt = (x, z) => { let best = -1, s = 1e12; for (const i of pIndex(x, z)) if (parcels[i].R.some(r => inRing(r, x, z)) && parcels[i][15] < s) { best = i; s = parcels[i][15]; } return best; };
 const buildingAt = (x, z) => bIndex(x, z);
@@ -147,7 +149,7 @@ function covered(x, y, z, eye) {                 // does a building stand betwee
 }
 function pick(cx, cy) {
   const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(cx / innerWidth * 2 - 1, 1 - cy / innerHeight * 2), cam); const o = r.ray.origin, d = r.ray.direction; if (d.y > -.01) return null; let t = Math.max(0, (70 - o.y) / d.y); const road = S.street && !S.land;
-  for (let n = 0; n < 6000; n++, t += .8) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y < -1) break; const mine = hooks.hit?.(x, y, z); if (mine) return mine; if (!road) for (const i of bIndex(x, z)) { const b = B.list[i]; if (y < b.top && inRing(b.ring, x, z)) return { kind: 'lot', b: i, p: b.p }; } if (y <= Math.max(.5, T.h(x, z)) + .2) { const e = edgeAt(x, z, road ? 14 + t * .004 : S.street ? 5 : 1.5); if (e >= 0) return { kind: 'street', e, x, z }; const p = parcelAt(x, z); return p >= 0 ? { kind: 'lot', b: -1, p } : null; } } return null;
+  for (let n = 0; n < 6000; n++, t += .8) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y < -1) break; const mine = !S.past && hooks.hit?.(x, y, z); if (mine) return mine; if (!road) for (const i of bIndex(x, z)) { const b = B.list[i]; if (y < b.top && inRing(b.ring, x, z)) return { kind: 'lot', b: i, p: b.p }; } if (y <= Math.max(.5, T.h(x, z)) + .2) { const e = edgeAt(x, z, road ? 14 + t * .004 : S.street ? 5 : 1.5); if (e >= 0) return { kind: 'street', e, x, z }; if (S.past) return hooks.oldAt(x, z); const p = parcelAt(x, z); return p >= 0 ? { kind: 'lot', b: -1, p } : null; } } return null;
 }
 const MAG = rgb('#c21583'); function select(s, zoom) { S.sel = s; mark(); inspect(); if (zoom && s) { const c = s.kind === 'lot' ? parcels[s.p].box : (() => { const p = net.edges[s.e].P, m = p[p.length >> 1]; return [m[0], m[1], m[0], m[1]]; })(); goTo([[(c[0] + c[2]) / 2, 0, (c[1] + c[3]) / 2], s.kind === 'lot' ? 330 : 520, .95, ctl.getAzimuthalAngle()]); } }
 function mark() {
@@ -198,9 +200,9 @@ let last = 0, shT = 0, slow = 0, tally = 0; function frame(dt) {
   if (S.foot) fly = null; if (S.menu && !fly && !calm) { const [, r, p, a] = MENU; cam.position.setFromSphericalCoords(r, p, a + Math.sin((S.sway = (S.sway || 0) + dt) * .06) * .16).add(ctl.target); dirty = true; } if (fly) { fly.t = Math.min(1, fly.t + dt / fly.dur); const e = 1 - (1 - fly.t) ** 4; ctl.target.lerpVectors(fly.a, fly.b, e); cam.position.lerpVectors(fly.p, fly.q, e); shadowDirty = true; if (fly.t >= 1) fly = null; }
   const walk = S.foot && hooks.foot(dt); if (!walk) ctl.update(); const d = walk || cam.position.distanceTo(ctl.target); cam.near = walk ? .35 : Math.max(2, d * .03); cam.far = d + 14000; frameView(walk || calm ? 1 : Math.min(1, dt * 7)); cam.updateProjectionMatrix(); haze.near = d + 2200; haze.far = d + 9500; sky.position.copy(cam.position); water.position.x = cam.position.x; water.position.z = cam.position.z;
   const gy = T.h(cam.position.x, cam.position.z) + 6; if (!walk && cam.position.y < gy) cam.position.y = gy;
-  if (S.play) setTime(S.hour + dt * .4); if (S.live) { uni.time.value += dt; cars.step(dt); if (walkers) { walkers.season = S.season; walkers.step(dt, cars, S.weekend); if ((tally += dt) > .5) { tally = 0; drawClock(); } } } cars.draw(d); walkers?.draw(d, S.mode, cam.position); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200;
+  hooks.years?.(dt); if (S.play) setTime(S.hour + dt * .4); if (S.past) { if (S.live) uni.time.value += dt; } else { if (S.live) { uni.time.value += dt; cars.step(dt); if (walkers) { walkers.season = S.season; walkers.step(dt, cars, S.weekend); if ((tally += dt) > .5) { tally = 0; drawClock(); } } } cars.draw(d); walkers?.draw(d, S.mode, cam.position); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200; }
   if (shadowDirty && (shT += dt) > .06 || test) { shT = 0; shadowDirty = false; const r = Math.min(2900, Math.max(130, d * .62)), c = ctl.target, sc = sun.shadow.camera, st = r * 2 / sun.shadow.mapSize.x; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 10; sc.far = 9000; sc.updateProjectionMatrix(); sun.shadow.bias = -Math.min(3.6, .08 + st * 1.6) / 8990; sun.shadow.normalBias = Math.min(.6, .03 + st * .8); sun.target.position.set(Math.round(c.x / st) * st, 0, Math.round(c.z / st) * st); sun.position.copy(sun.target.position).addScaledVector(S.dir, 4200); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); ren.shadowMap.needsUpdate = true; } else if (d < 700 && !S.lite) ren.shadowMap.needsUpdate = true;
-  trees.update(cam); labels.update(cam, d, ctl.getPolarAngle(), S.mode);
+  trees.update(cam); labels.update(cam, d, ctl.getPolarAngle(), S.mode, S.past);
   if (finish) { scene.fog = null; finish.render(scene, cam, { range: d, exposure: ren.toneMappingExposure * (walk ? 1 + uni.night.value * .9 : 1), look: S.mode === 'model' ? 1 : 0, night: uni.night.value }); } else ren.render(scene, cam);
 }
 function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); slow = dt > .045 ? slow + 1 : Math.max(0, slow - .5); if (slow > 50 && (finish || ren.getPixelRatio() > .9)) { if (ren.getPixelRatio() > 1.3 || !finish) { ren.setPixelRatio(Math.max(.85, ren.getPixelRatio() * .78)); size(); } else { finish.dispose(); finish = null; scene.fog = haze; } slow = 0; S.lite = true; } } if (!test) requestAnimationFrame(loop); }
@@ -208,4 +210,4 @@ window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, fram
 const ready = boot().catch(e => { console.error(e); $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; });
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };
-export { calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh };
+export { calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh, ground, trees, labels, blocks, R };
