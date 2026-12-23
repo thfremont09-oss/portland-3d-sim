@@ -42,8 +42,8 @@ function leaves(needle) {                        // a sprig of leaves painted on
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
 }
 function crown(small) {
-  const ico = new THREE.IcosahedronGeometry(.5, small ? 1 : 2), p = ico.attributes.position; for (let i = 0; i < p.count; i++) { const [X, Y, Z] = [p.getX(i), p.getY(i), p.getZ(i)], k = .84 + .16 * Math.sin(X * 9 + 1) * Math.sin(Y * 8 + 2) * Math.cos(Z * 9); p.setXYZ(i, X * k, Y * k * .8 + .62, Z * k); } ico.computeVertexNormals();
-  const parts = [tag(ico, 1), limb(new THREE.Vector3(), new THREE.Vector3(0, .35, 0), .032, .022, 5)]; for (let i = 0; i < 9; i++) { const a = i * 2.4, t = .35 + .55 * (i % 3) / 3, L = .42; parts.push(limb(new THREE.Vector3(0, .3, 0), new THREE.Vector3(Math.cos(a) * Math.sin(t) * L, .3 + Math.cos(t) * L, Math.sin(a) * Math.sin(t) * L), .014, .003, 3, .25)); }
+  const ico = new THREE.IcosahedronGeometry(.5, small ? 1 : 2), p = ico.attributes.position; for (let i = 0; i < p.count; i++) { const [X, Y, Z] = [p.getX(i), p.getY(i), p.getZ(i)], k = .84 + .16 * Math.sin(X * 9 + 1) * Math.sin(Y * 8 + 2) * Math.cos(Z * 9); p.setXYZ(i, X * k, Y * k * .8 + .62, Z * k); } ico.computeVertexNormals(); if (small) { const n = ico.attributes.normal, v = new THREE.Vector3(); for (let i = 0; i < n.count; i++) { v.set(p.getX(i), (p.getY(i) - .62) / .8, p.getZ(i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); } }
+  const parts = [tag(ico, 1), limb(new THREE.Vector3(), new THREE.Vector3(0, .35, 0), .032, .022, 5)]; for (let i = 0; i < (small ? 5 : 9); i++) { const a = i * 2.4, t = .35 + .55 * (i % 3) / 3, L = .42; parts.push(limb(new THREE.Vector3(0, .3, 0), new THREE.Vector3(Math.cos(a) * Math.sin(t) * L, .3 + Math.cos(t) * L, Math.sin(a) * Math.sin(t) * L), .014, .003, 3, .25)); }
   parts.forEach(g => g.deleteAttribute('uv')); return mergeGeometries(parts);
 }
 
@@ -79,20 +79,22 @@ export class Trees {
     const make = (geo, mat, depth, max) => { const m = new THREE.InstancedMesh(geo, mat, max); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; if (depth) m.customDepthMaterial = depth; scene.add(m); return m; };
     const leafy = [[sprig], [needle]].map(([t]) => [cardMaterial(uni, t), cardMaterial(uni, t, true)]), hide = new THREE.MeshDepthMaterial(); hide.onBeforeCompile = s => { s.uniforms.uL = uni.leaf; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float leaf;uniform float uL;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + HIDE); };
     const cone = tag(new THREE.ConeGeometry(.27, .9, 7).translate(0, .55, 0), 1); cone.deleteAttribute('uv');
-    this.sets = [[small ? null : make(broad(620, .15, true, 1), ...leafy[0], 160), small ? null : make(broad(620, .15, true, 2), ...leafy[0], 160), make(broad(small ? 110 : 150, .29, false, 3), ...leafy[0], 1500), make(crown(small), farMaterial(uni, 0), hide, n[0])], [small ? null : make(spruce(420, .2, 1), ...leafy[1], 60), null, make(spruce(110, .32, 2), ...leafy[1], 300), make(cone, farMaterial(uni, 1), null, n[1])]];
+    this.sets = [[small ? null : make(broad(620, .15, true, 1), ...leafy[0], 160), small ? null : make(broad(620, .15, true, 2), ...leafy[0], 160), make(broad(small ? 110 : 150, .29, false, 3), ...leafy[0], 1500), make(crown(small), farMaterial(uni, 0), hide, n[0]), small ? null : make(crown(true), farMaterial(uni, 0), hide, n[0])], [small ? null : make(spruce(420, .2, 1), ...leafy[1], 60), null, make(spruce(110, .32, 2), ...leafy[1], 300), make(cone, farMaterial(uni, 1), null, n[1])]];
     this.at = new THREE.Vector3(1e9, 0, 0); this.to = new THREE.Vector3(); this.dir = new THREE.Vector3();
   }
   season(s) {
     const A = new THREE.Color(LEAF[s][0]), B = new THREE.Color(LEAF[s][1]), pine = [new THREE.Color('#2f5238'), new THREE.Color('#466a45')];
     for (const t of this.all) { const r = hash(t.i + 5); t.k ? t.c.copy(pine[0]).lerp(pine[1], r) : s === 'fall' ? t.c.copy(FALL[r * 8 | 0]).multiplyScalar(.9 + hash(t.i) * .35) : t.c.copy(A).lerp(B, r).multiplyScalar(.85 + hash(t.i) * .3); } this.at.x = 1e9;
   }
-  update(cam) {
-    cam.getWorldDirection(this.dir); if (this.on === this.was && this.at.distanceToSquared(cam.position) < 9 && this.dir.dot(this.to) > .992) return; this.was = this.on; this.at.copy(cam.position); this.to.copy(this.dir);
+  update(cam, d0 = 0) {             // true when the set of trees changed enough to need new shadows
+    const wide = d0 > 700, turned = wide !== this.wide || this.on !== this.was, gap = wide ? d0 * .25 : Math.max(3, d0 * .02);
+    cam.getWorldDirection(this.dir); if (!turned && this.at.distanceToSquared(cam.position) < gap * gap && (wide || this.dir.dot(this.to) > .992)) return false; this.wide = wide; this.was = this.on; this.at.copy(cam.position); this.to.copy(this.dir);
     const [near, mid] = this.reach, { x, y, z } = cam.position, d = this.dir; for (const set of this.sets) for (const m of set) if (m) m.count = 0;
     for (const t of this.all) {
-      if (t.off) continue; const dx = t.x - x, dy = t.y + 4 - y, dz = t.z - z, D = Math.hypot(dx, dy, dz), ahead = dx * d.x + dy * d.y + dz * d.z, set = this.sets[t.k]; if (D > 70 && ahead < D * .35 && D < mid * 3) continue;
-      let m = D < near && set[t.k ? 0 : t.i % 2]; if (!m || m.count >= m.instanceMatrix.count) m = D < mid ? set[2] : set[3]; if (m.count >= m.instanceMatrix.count) m = set[3]; const j = m.count++; m.instanceMatrix.array.set(t.m, j * 16); m.instanceColor.setXYZ(j, t.c.r, t.c.g, t.c.b);
+      if (t.off) continue; const dx = t.x - x, dy = t.y + 4 - y, dz = t.z - z, D = Math.hypot(dx, dy, dz), ahead = dx * d.x + dy * d.y + dz * d.z, set = this.sets[t.k]; if (!wide && D > 70 && ahead < D * (D > 300 ? .6 : .35) && D < mid * 3) continue;
+      let m = D < near && set[t.k ? 0 : t.i % 2]; if (!m || m.count >= m.instanceMatrix.count) m = D < mid ? set[2] : D > 600 && set[4] || set[3]; if (m.count >= m.instanceMatrix.count) m = set[3]; const j = m.count++; m.instanceMatrix.array.set(t.m, j * 16); m.instanceColor.setXYZ(j, t.c.r, t.c.g, t.c.b);
     }
     for (const set of this.sets) for (const m of set) if (m) { m.visible = this.on && m.count > 0; for (const b of [m.instanceMatrix, m.instanceColor]) { b.clearUpdateRanges(); b.addUpdateRange(0, m.count * b.itemSize); b.needsUpdate = true; } }
+    return turned;
   }
 }

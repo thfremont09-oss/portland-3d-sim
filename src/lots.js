@@ -6,7 +6,7 @@ import { lay, stripe } from './draw.js';
 import { Cars } from './cars.js';
 import { useGroup } from './rules.js';
 import { S, hooks, ready, T, scene, parcels, parcelAt, small, row, num, uni, snowy } from './main.js';
-import { load, fleets, parkedGeo, parkedFar, parkedMat, NEAR, hash } from './parking.js';
+import { load, fleets, parkedGeo, parkedFar, parkedMat, NEAR, FAR, around, flock, gather, hash } from './parking.js';
 
 const data = await load('lots.json');
 await ready;
@@ -36,7 +36,8 @@ for (const [paint, x10, z10, wx, wz, deg, n, dep, head] of data.rows) {
 const mesh = (b, mat) => { const m = new THREE.Mesh(b.build(), mat); m.receiveShadow = true; group.add(m); return m; };
 const tar = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), pale = new THREE.MeshStandardMaterial({ color: '#b2b8b8', roughness: .95 }); snowy(tar, .6, .2, 'lot');
 const surface = mesh(ground, tar), marks = mesh(lines, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.setColorAt(0, new THREE.Color()); if (all.length) group.add(m); return m; }).filter(m => m.all.length);
+for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.setColorAt(0, new THREE.Color()); if (all.length) { m.boundingSphere = around(all.map(s => s.m.slice(12, 15))); m.frustumCulled = true; group.add(m); } return m; }).filter(m => m.all.length);
+for (const c of cells.values()) group.add(c.one = flock(c.all.length, around(c.all.map(s => s.m.slice(12, 15)))));
 scene.add(group); for (const c of cells.values()) fleets.push(c.meshes); hooks.flats = () => [surface.geometry, marks.geometry];   // the stadium levels these where it stands
 
 const level = s => share(s.home ? HOME : WORK, S.hour) * (S.weekend && !s.home ? .72 : 1);
@@ -46,12 +47,13 @@ export function fillLots() {                     // put cars in the right share 
     let n = 0; for (const s of m.all) if (s.rank < level(s) && !hooks.covered?.(s.x, s.z)) { m.instanceMatrix.array.set(s.m, n * 16); s.car.toArray(m.instanceColor.array, n * 3); n++; }
     m.count = n; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
   }
+  for (const c of cells.values()) gather(c.one, c.meshes);
 }
 export function lotsFrame(dist, cam) {
   const key = `${Math.round(S.hour * 8)},${S.weekend}`; if (key !== was) { was = key; fillLots(); }
   if (now !== S.mode) { now = S.mode; surface.material = S.mode === 'model' ? tar : pale; }
   const show = /model|traffic|parking/.test(S.mode); surface.visible = show; marks.visible = show && dist < 1500; const near = show && dist < 3600, far = small ? 900 : 2600;
-  for (const c of cells.values()) { const away = Math.hypot(c.x - cam.x, cam.y - T.h(c.x, c.z), c.z - cam.z), on = near && away < far + dist * .4 + 400, g = away < NEAR ? parkedGeo : parkedFar; for (const m of c.meshes) { m.visible = on && m.count > 0; m.geometry = g[m.body]; } }
+  for (const c of cells.values()) { const away = Math.hypot(c.x - cam.x, cam.y - T.h(c.x, c.z), c.z - cam.z), on = near && away < far + dist * .4 + 400, g = away < NEAR ? parkedGeo : parkedFar; for (const m of c.meshes) { m.visible = on && away <= FAR && m.count > 0; m.geometry = g[m.body]; } c.one.visible = on && away > FAR && c.one.count > 0; }
   tar.emissive.set('#e2c4a0'); tar.emissiveIntensity = uni.night.value * .03;
 }
 export function lotParking(p) {                  // a line for the lot card

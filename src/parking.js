@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { laneState } from './sim.js';
 import { rgb } from './city.js';
+import { send } from './sight.js';
 import { bodyGeo, farGeo, vehicleMaterial, CLOSE } from './vehicles.js';
 import { Cars } from './cars.js';
 import { streets, S, hooks, ready, $, esc, num, small, row, ramp, net, cars, scene, cam, paintRoads } from './main.js';
@@ -49,32 +50,36 @@ for (const [e, side, type, area, limit, at] of data) {
 
 export const groups = [...byEdge.values()].flat();
 
-// One mesh per car shape. A space takes the next free row when a car arrives and gives it back when the car leaves.
+export const around = P => { const s = new THREE.Sphere().setFromPoints(P.map(p => new THREE.Vector3(...p))); s.radius += 9; return s; };   // 9 m covers a car and one pulling out
+export const FAR = 700;                           // metres: past this, a block's parked cars share one shape and are drawn together
+export function flock(n, ball) { const m = new THREE.InstancedMesh(parkedFar[0], parkedMat, n); m.boundingSphere = ball; m.receiveShadow = true; m.castShadow = !small; m.count = 0; m.visible = false; m.setColorAt(0, new THREE.Color()); return m; }
+export function gather(one, meshes) { let n = 0; for (const m of meshes) { one.instanceMatrix.array.set(m.instanceMatrix.array.subarray(0, m.count * 16), n * 16); one.instanceColor.array.set(m.instanceColor.array.subarray(0, m.count * 3), n * 3); n += m.count; } one.count = n; send(one.instanceMatrix, n); send(one.instanceColor, n); }
+// One mesh per car shape in each block of the city. A space takes the next free row when a car arrives and gives it back when the car leaves.
 class Lot {
-  constructor(geos, mat, n) { this.own = geos.map(() => []); this.meshes = geos.map(g => { const m = new THREE.InstancedMesh(g, mat, n); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.count = 0; m.setColorAt(0, new THREE.Color()); scene.add(m); return m; }); }
-  put(p, matrix) { const b = p.car.body ?? 1, L = this.own[b], m = this.meshes[b]; if (p.at && p.at[0] !== b) this.free(p); if (!p.at) { p.at = [b, L.length]; L.push(p); m.count = L.length; } m.setMatrixAt(p.at[1], matrix); m.setColorAt(p.at[1], p.car); }
-  free(p) { if (!p.at) return; const [b, i] = p.at, L = this.own[b], m = this.meshes[b], last = L.pop(); p.at = null; if (last !== p) { L[i] = last; last.at[1] = i; m.instanceMatrix.array.copyWithin(i * 16, L.length * 16, L.length * 16 + 16); m.instanceColor.array.copyWithin(i * 3, L.length * 3, L.length * 3 + 3); } m.count = L.length; }
-  near(on) { const g = on ? parkedGeo : parkedFar; this.meshes.forEach((m, b) => { m.geometry = g[b]; }); }
-  sync() { for (const m of this.meshes) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
-  set visible(v) { for (const m of this.meshes) m.visible = v; }
+  constructor(geos, mat, list) { const n = list.length; this.ball = around(list.map(p => [p.x, p.y, p.z])); this.own = geos.map(() => []); this.meshes = geos.map(g => { const m = new THREE.InstancedMesh(g, mat, n); m.boundingSphere = this.ball; m.receiveShadow = true; m.castShadow = !small; m.count = 0; m.setColorAt(0, new THREE.Color()); scene.add(m); return m; }); this.one = flock(n, this.ball); scene.add(this.one); }
+  put(p, matrix) { this.dirty = true; const b = p.car.body ?? 1, L = this.own[b], m = this.meshes[b]; if (p.at && p.at[0] !== b) this.free(p); if (!p.at) { p.at = [b, L.length]; L.push(p); m.count = L.length; } m.setMatrixAt(p.at[1], matrix); m.setColorAt(p.at[1], p.car); }
+  free(p) { if (!p.at) return; this.dirty = true; const [b, i] = p.at, L = this.own[b], m = this.meshes[b], last = L.pop(); p.at = null; if (last !== p) { L[i] = last; last.at[1] = i; m.instanceMatrix.array.copyWithin(i * 16, L.length * 16, L.length * 16 + 16); m.instanceColor.array.copyWithin(i * 3, L.length * 3, L.length * 3 + 3); } m.count = L.length; }
+  sync() { if (!this.dirty) return; this.dirty = false; for (const m of this.meshes) { send(m.instanceMatrix, m.count); send(m.instanceColor, m.count); } gather(this.one, this.meshes); }
+  show(v) { const d = this.ball.distanceToPoint(cam.position), g = d < NEAR ? parkedGeo : parkedFar; this.one.visible = v && d > FAR && this.one.count > 0; this.meshes.forEach((m, b) => { m.visible = v && d <= FAR && m.count > 0; m.geometry = g[b]; }); }
 }
 export const NEAR = small ? 160 : 380;           // metres: past this, parked cars switch to the simple shape
 export const parkedGeo = bodyGeo(false), parkedFar = farGeo(), eye = { value: new THREE.Vector3(1e9, 0, 0) }, parkedMat = vehicleMaterial(null, small ? null : eye), fleets = [];
-const parked = new Lot(parkedGeo, parkedMat, spots.length); fleets.push(parked.meshes);
+const cells = new Map(); for (const p of spots) { const k = `${Math.floor(p.x / 260)},${Math.floor(p.z / 260)}`; (cells.get(k) || cells.set(k, []).get(k)).push(p); }
+const lots = [...cells.values()].map(list => { const lot = new Lot(parkedGeo, parkedMat, list); for (const p of list) p.lot = lot; fleets.push(lot.meshes); return lot; });
 const detailed = small ? [] : bodyGeo(true).map(g => { const m = new THREE.InstancedMesh(g, vehicleMaterial(), 160); m.setColorAt(0, new THREE.Color()); m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene.add(m); return m; });
 let since = 0;
 function detail(dt, show) {
   if (!detailed.length || (since += dt) < .25 && eye.value.distanceToSquared(cam.position) < 4) return; since = 0; eye.value.copy(cam.position); for (const m of detailed) m.count = 0; if (!show) return; const { x, y, z } = cam.position;
-  for (const list of fleets) list.forEach((m, b) => { if (!m.visible) return; const A = m.instanceMatrix.array, d = detailed[m.body ?? b]; for (let i = 0; i < m.count && d.count < 160; i++) { const o = i * 16; if ((A[o + 12] - x) ** 2 + (A[o + 13] - y) ** 2 + (A[o + 14] - z) ** 2 >= CLOSE * CLOSE) continue; const n = d.count++; d.instanceMatrix.array.set(A.subarray(o, o + 16), n * 16); d.instanceColor.array.set(m.instanceColor.array.subarray(i * 3, i * 3 + 3), n * 3); } });
-  for (const m of detailed) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+  for (const list of fleets) list.forEach((m, b) => { if (!m.visible || m.boundingSphere?.distanceToPoint(cam.position) > CLOSE) return; const A = m.instanceMatrix.array, d = detailed[m.body ?? b]; for (let i = 0; i < m.count && d.count < 160; i++) { const o = i * 16; if ((A[o + 12] - x) ** 2 + (A[o + 13] - y) ** 2 + (A[o + 14] - z) ** 2 >= CLOSE * CLOSE) continue; const n = d.count++; d.instanceMatrix.array.set(A.subarray(o, o + 16), n * 16); d.instanceColor.array.set(m.instanceColor.array.subarray(i * 3, i * 3 + 3), n * 3); } });
+  for (const m of detailed) { m.visible = m.count > 0; send(m.instanceMatrix, m.count); send(m.instanceColor, m.count); }
 }
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), Z = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), NOSE = new THREE.Vector3(0, 0, 1), TIP = new THREE.Quaternion();
 function place(p, k = 0) { // k: 0 parked at the curb, 1 out in the lane
-  if (!p.car) { parked.free(p); return; }
+  if (!p.car) { p.lot.free(p); return; }
   const E = net.edges[p.g.e], out = p.far - (E.lf && E.lb ? 1.55 : 0), dir = p.move?.dir || 1, steer = Math.sin(k * Math.PI) * dir * out;
   Q.setFromAxisAngle(UP, k ? Math.atan2(-(p.fz * 5 + p.nz * steer), p.fx * 5 + p.nx * steer) : p.turn);
   V.set(p.x + p.nx * out * k + p.fx * 5 * k * dir, p.y, p.z + p.nz * out * k + p.fz * 5 * k * dir);
-  Q.multiply(TIP.setFromAxisAngle(NOSE, p.tilt)); Z.setScalar(1); M.compose(V, Q, Z); parked.put(p, M);
+  Q.multiply(TIP.setFromAxisAngle(NOSE, p.tilt)); Z.setScalar(1); M.compose(V, Q, Z); p.lot.put(p, M);
 }
 for (const p of spots) p.car = null;
 
@@ -92,7 +97,7 @@ export function settle() { // jump straight to the right number of parked cars, 
     }
   }
   moving.clear();
-  parked.sync();
+  for (const l of lots) l.sync();
 }
 
 // A space opens up: the parked car pulls out and joins traffic. A space fills: a passing car leaves traffic and pulls in.
@@ -117,7 +122,7 @@ function arrive(p) {
 let lastHour = -9, lastWeekend, tick = 0, cursor = 0;
 export function parkingFrame(dt, dist) {
   const show = /model|traffic|parking/.test(S.mode) && dist < 3600;
-  parked.visible = show; parked.near(dist < NEAR); detail(dt, show);
+  for (const l of lots) l.show(show); detail(dt, show);
   const jump = Math.abs(S.hour - lastHour), far = Math.min(jump, 24 - jump) > .12 || lastWeekend !== S.weekend;
   lastHour = S.hour; lastWeekend = S.weekend;
   if (far || !S.live) { if (far) { settle(); afterParking(); } return; }
@@ -149,7 +154,7 @@ export function parkingFrame(dt, dist) {
     }
     touched = true;
   }
-  if (touched) parked.sync();
+  if (touched) for (const l of lots) l.sync();
   if ((slow += dt) > 2) { slow = 0; afterParking(); }
 }
 let slow = 0;
