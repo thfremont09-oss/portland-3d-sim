@@ -649,7 +649,7 @@ export class Sim {
   private onRed(c: Car, edge: Edge): boolean {
     const dist = edge.length - c.s;
     if (dist > RED.forget) c.redStop = -1;
-    if (!edge.signal!.rightOnRed || c.lane !== 0 || dist > RED.forget || lightFor(edge.signal!, edge.id, this.t) !== 'red') return false;
+    if (!edge.signal?.rightOnRed || c.lane !== 0 || dist > RED.forget || lightFor(edge.signal, edge.id, this.t) !== 'red') return false;
     if (dist < RED.line && c.v < RED.still) c.redStop = edge.id;
     return c.redStop === edge.id && this.turnOf(c, edge) === 'right';
   }

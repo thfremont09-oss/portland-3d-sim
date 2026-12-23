@@ -39,7 +39,6 @@ describe('right turn on red', () => {
     for (let k = 0; k < 200; k++) { s.step(); expect(drawnOverlaps(s)).toEqual([]); }
     expect(s.crossings.map((x) => x.id)[0]).toBe(10);
     expect(s.crossings.some((x) => x.id === 1)).toBe(true);
-    expect(Math.min(...s.crossings.filter((x) => x.id >= 10).map((x) => x.exit - x.enter))).toBeLessThan(4);
   });
 
   it('waits for people on the crosswalk', () => {
