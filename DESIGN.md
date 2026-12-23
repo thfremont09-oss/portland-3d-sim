@@ -9,6 +9,7 @@ Not based on UXKIN examples (that library wasn't connected).
 ## Opening menu
 - The page opens on a low view over the wharves in fall morning light, drifting slowly (still when reduced motion is on). Three ways in: Explore the city, Plan a change, Take a tour. Links to a place, plan or tour skip the menu.
 - White text sits on a dark shade that is at least 74% solid behind every line. Pointing at Plan a change previews zoning.
+- `public/preview.jpg` is the picture shown when the link is shared. It is this view at 1200 by 630. Take a new one if the view changes.
 
 ## Two tabs
 - **City** is for exploring. The model fills the screen, with one bar of five controls at the bottom. Nothing is colored by data. A click opens a small card. Controls are always dark, so the city stays the bright thing on screen.
