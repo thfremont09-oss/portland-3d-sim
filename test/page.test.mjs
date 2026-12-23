@@ -24,3 +24,10 @@ test('the opening menu offers the three ways in', () => {
   assert.deepEqual([...menu.matchAll(/data-start="(\w+)"/g)].map(m => m[1]), ['city', 'plan', 'tour']);
   assert.match(menu, /data-about/);
 });
+
+test('shared links carry a preview picture of the stated size', () => {
+  const og = k => html.match(new RegExp(`property="og:${k}" content="([^"]+)"`))?.[1], url = new URL(og('image')), jpg = readFileSync(join(root, 'public', url.pathname.split('/').pop()));
+  assert.equal(url.protocol, 'https:'); assert.ok(og('title') && og('description') && og('image:alt'));
+  let i = 2; while (!(jpg[i + 1] >= 0xc0 && jpg[i + 1] <= 0xc2)) i += 2 + jpg.readUInt16BE(i + 2);
+  assert.deepEqual([jpg.readUInt16BE(i + 7), jpg.readUInt16BE(i + 5)], [+og('image:width'), +og('image:height')]);
+});
