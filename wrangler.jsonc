@@ -2,5 +2,10 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "portland-twin",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public" }
+  "assets": { "directory": "./public" },
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "digitalportland.org", "custom_domain": true },
+    { "pattern": "www.digitalportland.org", "custom_domain": true }
+  ]
 }
