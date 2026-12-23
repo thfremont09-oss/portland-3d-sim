@@ -638,7 +638,7 @@ export class Sim {
 
   private stopsFor(c: Car, edge: Edge): boolean {
     const dist = edge.length - c.s, decel = kindOf(c).comfortDecel;
-    return (!!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t, this.turnOf(c, edge) === 'left'), dist, c.v, decel) && !this.onRed(c, edge)) || (!!edge.gate && shouldStop(gateLight(edge.gate, this.time), dist, c.v, decel));
+    return (!!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), dist, c.v, decel) && !this.onRed(c, edge)) || (!!edge.gate && shouldStop(gateLight(edge.gate, this.time), dist, c.v, decel));
   }
 
   private turnOf(c: Car, edge: Edge): Turn | undefined {

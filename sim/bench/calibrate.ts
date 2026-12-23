@@ -16,7 +16,7 @@ const arg = (name: string, fallback: number) => {
   return i > 0 ? Number(process.argv[i + 1]) : fallback;
 };
 TIMING.rightOnRed = !process.argv.includes('--no-right-on-red');
-TIMING.leftsTogether = !process.argv.includes('--split-lefts');
+TIMING.halfCycles = !process.argv.includes('--one-cycle');
 const WARM = arg('warm', 1800);
 const HOUR = 3600;
 const SCALE = arg('scale', 1);
@@ -122,7 +122,7 @@ const protectedLefts = net.spec.signals.filter((x) => x.phases.some((p) => p.gre
 const counted = rows.filter((x) => x.measured);
 console.log(`Demand ${Math.round(perHour)} trips an hour (the traffic model's busiest hour${SCALE !== 1 ? ` x ${SCALE}` : ''}). Warm-up ${WARM / 60} min, then one hour measured. Ran in ${ran.toFixed(0)} s.`);
 console.log(`In the measured hour: ${r.trips} trips finished, ${r.onRoad} on the road at the end, ${sim.missed} missed turns taken another way, ${sim.detours - detours} detours, ${sim.gaveUp - gaveUp} gave up, ${sim.lost - lost} drove off the map after a missed turn, average ${r.meanMph.toFixed(1)} mph, ${(r.shareStopped * 100).toFixed(0)}% of time stopped.`);
-console.log(`Signals: ${net.spec.signals.length}, ${net.spec.signals.filter((x) => x.phases.some((p) => p.lefts)).length} with opposing lefts together, of which ${protectedLefts} give a direction its own phase for heavy left turns.`);
+console.log(`Signals: ${net.spec.signals.length}, of which ${protectedLefts} give a direction its own phase for heavy left turns.`);
 console.log(`Counts: MaineDOT 2025 AADT x ${K_PEAK} busiest-hour share (assumed), halved per direction on two-way streets. ${counted.length} engine segments on counted streets, ${rows.length - counted.length} on MaineDOT estimates.\n`);
 console.log('| Compared with counted streets | Car-by-car engine | Friend\'s traffic model |\n| --- | ---: | ---: |');
 const mi = fit(counted, (x) => x.micro), ma = fit(counted, (x) => x.macro);

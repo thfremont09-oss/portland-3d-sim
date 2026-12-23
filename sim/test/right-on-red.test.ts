@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/engine';
 import { Network, type NetworkSpec } from '../src/network';
-import { lightFor } from '../src/signal';
-import { planSignals } from '../src/timing';
 import { cross, drawnOverlaps, IN, OUT } from './fixtures';
 
 const redForSouth = (rightOnRed: boolean): NetworkSpec => {
@@ -50,29 +48,5 @@ describe('right turn on red', () => {
     s.crosswalks.clear();
     s.run(5);
     expect(s.byId.get(1)!.route[s.byId.get(1)!.idx]!.id).not.toBe(IN.S);
-  });
-});
-
-describe('opposing left turns together', () => {
-  const plan = (bay?: number) => {
-    const spec = cross({ N: 2, S: 2 }, []);
-    spec.signals = [{ node: 0, offset: 0, yellow: 3, phases: [] }];
-    if (bay) for (const e of spec.edges) if (e.id === IN.N || e.id === IN.S) e.bay = bay;
-    const lefts = new Map([[`${IN.N},${OUT.E}`, 200], [`${IN.S},${OUT.W}`, 200]]);
-    return planSignals(spec, (id) => (id === IN.N || id === IN.S ? 700 : 100), (a, b) => lefts.get(`${a},${b}`) ?? 0)[0]!;
-  };
-
-  it('runs both heavy lefts at once where each has its own lane', () => {
-    const p = plan(30), first = p.phases[0]!;
-    expect([...first.lefts!].sort()).toEqual([IN.N, IN.S]);
-    expect(first.green).toEqual([]);
-    const signal = { ...p, offset: 0, cycle: p.phases.reduce((t, x) => t + x.duration, 0) };
-    expect(lightFor(signal, IN.N, 1, true)).toBe('green');
-    expect(lightFor(signal, IN.N, 1)).toBe('red');
-  });
-
-  it('gives each side its own green where lefts share a lane', () => {
-    expect(plan().phases.some((x) => x.lefts)).toBe(false);
-    expect(plan().phases.slice(0, 2).map((x) => x.green.length)).toEqual([1, 1]);
   });
 });

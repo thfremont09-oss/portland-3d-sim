@@ -8,7 +8,7 @@ import { Gates } from './bridge.js';
 import { bodyGeo, BODY, truckGeo, busGeo, newCar, vehicleMaterial } from './vehicles.js';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
-import { toSpec, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
+import { toSpec, turnVolumes, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
 import { StopSigns } from './stops.js';
 
 const DT = .2;
@@ -37,7 +37,7 @@ export class Cars {
   get cars() { return this.sim ? [...this.sim.byId.values()] : []; }
   setFlows(g, zones, od, res) {
     this.g = g; this.res = res; this.flows = [g, zones, od, res];
-    let spec = toSpec(g, { ...this.net, signals: this.lights ?? this.net.signals }, this.both, res.v); if (this.timetable) spec = busLanes(spec, this.timetable.stats.wrongWayEdges ?? []);
+    let spec = toSpec(g, { ...this.net, signals: this.lights ?? this.net.signals }, this.both, res.v, turnVolumes(g, zones, od, res)); if (this.timetable) spec = busLanes(spec, this.timetable.stats.wrongWayEdges ?? []);
     const old = this.sim; this.sim = new Sim(new Network(spec), DT); this.was = this.is = null;
     this.transit = this.timetable && new Transit(this.timetable, this.sim.net, { gates: this.net.zones.slice(0, this.net.gates) });
     this.plans = new Map(); for (const e of this.sim.net.edges.values()) if (e.signal) this.plans.set(e.to, e.signal);
