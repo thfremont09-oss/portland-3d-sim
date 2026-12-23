@@ -4,6 +4,7 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
 import { goreLanes } from '../sim/src/gore.ts';
 import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
+import { look, Pace, shadeBox, nearFirst } from './sight.js';
 import { facade } from './facade.js';
 import { Cars } from './cars.js';
 import { Walkers } from './people.js';
@@ -37,7 +38,7 @@ async function boot() {
   $('#loadn').textContent = 'Raising 4,571 buildings'; await idle();
   T = makeTerrain(city, sports.terrain); W = waterMask(city, T); setupScene();
   ground = makeGround({ ...city, buildings: city.buildings.filter((b, i) => tall.buildings[i] !== 0) }, parcels, T, small ? 2048 : 4096); ground.draw(); ren.initTexture?.(ground.tex);
-  const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0, .2, true); old(add(new THREE.Mesh(T.geo, tm), 0, 1));
+  const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0, .2, true); old(add(new THREE.Mesh(T.geo, tm), 0, 1)).renderOrder = 8;
   add(new THREE.Mesh(makeShore(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: 2 })), 0, 1);
   B = makeBuildings(city, parcels, T, scan.roofs, net, small, tall.buildings); bMat = facade(uni); for (const g of tiles(B)) blocks.push(old(add(new THREE.Mesh(g, bMat), 1, 1))); json('data/venues.json').then(v => { add(makeSigns(v.venues, B, uni, small), 1, 1); dirty = shadowDirty = true; }).catch(e => console.warn('signs did not load', e)); await idle();
   R = makeStreets(net, T, W, streets.covered, bridges); roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }); surface(roadMat, uni, 1, .26, true); const flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }); snowy(flat, .7, .2, true); Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: .35, polygonOffsetUnits: 1 });
@@ -65,12 +66,12 @@ const blocks = [], old = m => { m.userData.old = true; return m; };   // `old` m
 
 // ---------------------------------------------------------------- scene
 function setupScene() {
-  ren = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: test }); ren.setPixelRatio(Math.min(devicePixelRatio, 1.6)); ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFShadowMap; ren.shadowMap.autoUpdate = false; ren.toneMapping = THREE.NeutralToneMapping;
+  ren = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: test }); ren.setPixelRatio(Math.min(devicePixelRatio, 1.35, Math.max(1, Math.sqrt(4e6 / (innerWidth * innerHeight))))); ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFShadowMap; ren.shadowMap.autoUpdate = false; ren.toneMapping = THREE.NeutralToneMapping;
   scene = new THREE.Scene(); haze = scene.fog = new THREE.Fog('#cfd9dc', 3500, 11000); cam = new THREE.PerspectiveCamera(32, 1, 4, 16000);
-  ctl = new MapControls(cam, $('#c')); Object.assign(ctl, { enableDamping: true, dampingFactor: .09, maxPolarAngle: 1.46, minDistance: 70, maxDistance: 7200, screenSpacePanning: false, zoomToCursor: true, zoomSpeed: 1.3 }); ctl.addEventListener('change', () => { dirty = shadowDirty = true; }); ctl.addEventListener('start', () => { fly = null; });
+  ctl = new MapControls(cam, $('#c')); Object.assign(ctl, { enableDamping: true, dampingFactor: .09, maxPolarAngle: 1.46, minDistance: 70, maxDistance: 7200, screenSpacePanning: false, zoomToCursor: true, zoomSpeed: 1.3 }); ctl.addEventListener('change', () => { dirty = true; }); ctl.addEventListener('start', () => { fly = null; });
   hemi = new THREE.HemisphereLight('#dfeaf0', '#8c866f', 1.3); sun = new THREE.DirectionalLight('#fff', 3); sun.castShadow = true; sun.shadow.mapSize.set(small ? 2048 : 4096, small ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .6; scene.add(hemi, sun, sun.target);
   sky = old(makeSky(uni)); scene.add(sky); glowing = new SkyLight(ren, scene); if (!small) finish = new Finish(ren, city.meta.frame);
-  water = new THREE.Mesh(new THREE.CircleGeometry(12500, 48).rotateX(-Math.PI / 2), makeWater(uni)); water.position.y = .55; water.receiveShadow = true; scene.add(old(water)); addEventListener('resize', size); size();
+  water = new THREE.Mesh(new THREE.CircleGeometry(12500, 48).rotateX(-Math.PI / 2), makeWater(uni)); water.position.y = .55; water.receiveShadow = true; water.renderOrder = 7; scene.add(old(water)); addEventListener('resize', size); size();
 }
 const shift = { x: 0, y: 0 };
 function frameView(ease = 1) {
@@ -198,16 +199,17 @@ function ui() {
 }
 
 // ---------------------------------------------------------------- frame
-let last = 0, shT = 0, slow = 0, tally = 0; function frame(dt) {
-  if (S.foot) fly = null; if (S.menu && !fly && !calm) { const [, r, p, a] = MENU; cam.position.setFromSphericalCoords(r, p, a + Math.sin((S.sway = (S.sway || 0) + dt) * .06) * .16).add(ctl.target); dirty = true; } if (fly) { fly.t = Math.min(1, fly.t + dt / fly.dur); const e = 1 - (1 - fly.t) ** 4; ctl.target.lerpVectors(fly.a, fly.b, e); cam.position.lerpVectors(fly.p, fly.q, e); shadowDirty = true; if (fly.t >= 1) fly = null; }
+let last = 0, shT = 0, shL = 0, shAt = '', tally = 0; const pace = new Pace(); function frame(dt) {
+  if (S.foot) fly = null; if (S.menu && !fly && !calm) { const [, r, p, a] = MENU; cam.position.setFromSphericalCoords(r, p, a + Math.sin((S.sway = (S.sway || 0) + dt) * .06) * .16).add(ctl.target); dirty = true; } if (fly) { fly.t = Math.min(1, fly.t + dt / fly.dur); const e = 1 - (1 - fly.t) ** 4; ctl.target.lerpVectors(fly.a, fly.b, e); cam.position.lerpVectors(fly.p, fly.q, e); if (fly.t >= 1) fly = null; }
   const walk = S.foot && hooks.foot(dt); if (!walk) ctl.update(); const d = walk || cam.position.distanceTo(ctl.target); cam.near = walk ? .35 : Math.max(2, d * .03); cam.far = d + 14000; frameView(walk || calm ? 1 : Math.min(1, dt * 7)); cam.updateProjectionMatrix(); haze.near = d + 2200; haze.far = d + 9500; sky.position.copy(cam.position); water.position.x = cam.position.x; water.position.z = cam.position.z;
-  const gy = T.h(cam.position.x, cam.position.z) + 6; if (!walk && cam.position.y < gy) cam.position.y = gy;
-  hooks.years?.(dt); if (S.play) setTime(S.hour + dt * .4); if (S.past) { if (S.live) uni.time.value += dt; } else { if (S.live) { uni.time.value += dt; cars.step(dt); if (walkers) { walkers.season = S.season; walkers.step(dt, cars, S.weekend); if ((tally += dt) > .5) { tally = 0; drawClock(); } } } cars.draw(d); walkers?.draw(d, S.mode, cam.position); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200; }
-  if (shadowDirty && (shT += dt) > .06 || test) { shT = 0; shadowDirty = false; const r = Math.min(2900, Math.max(130, d * .62)), c = ctl.target, sc = sun.shadow.camera, st = r * 2 / sun.shadow.mapSize.x; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 10; sc.far = 9000; sc.updateProjectionMatrix(); sun.shadow.bias = -Math.min(3.6, .08 + st * 1.6) / 8990; sun.shadow.normalBias = Math.min(.6, .03 + st * .8); sun.target.position.set(Math.round(c.x / st) * st, 0, Math.round(c.z / st) * st); sun.position.copy(sun.target.position).addScaledVector(S.dir, 4200); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); ren.shadowMap.needsUpdate = true; } else if (d < 700 && !S.lite) ren.shadowMap.needsUpdate = true;
-  trees.update(cam); labels.update(cam, d, ctl.getPolarAngle(), S.mode, S.past);
+  const gy = T.h(cam.position.x, cam.position.z) + 6; if (!walk && cam.position.y < gy) cam.position.y = gy; look(cam); nearFirst(blocks);
+  hooks.years?.(dt); if (S.play) setTime(S.hour + dt * .4); if (S.past) { if (S.live) uni.time.value += dt; } else { if (S.live) { uni.time.value += dt; cars.step(dt); if (walkers) { walkers.season = S.season; walkers.step(dt, cars, S.weekend); if ((tally += dt) > .5) { tally = 0; drawClock(); } } } cars.draw(d); walkers?.draw(d, S.mode); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200; }
+  shT += dt; shL += dt; const box = shadeBox(d, ctl.target), at = box.join();   // shadows depend on the sun, not the camera, so turning around redraws nothing
+  if ((shadowDirty || at !== shAt) && shT > .06 || test) { shT = shL = 0; shadowDirty = false; shAt = at; const [r, x, z] = box, sc = sun.shadow.camera, st = r * 2 / sun.shadow.mapSize.x; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 10; sc.far = 9000; sc.updateProjectionMatrix(); sun.shadow.bias = -Math.min(3.6, .08 + st * 1.6) / 8990; sun.shadow.normalBias = Math.min(.6, .03 + st * .8); sun.target.position.set(x, 0, z); sun.position.copy(sun.target.position).addScaledVector(S.dir, 4200); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); ren.shadowMap.needsUpdate = true; } else if (d < 700 && !S.lite && shL > (d < 250 ? .03 : .06)) { shL = 0; ren.shadowMap.needsUpdate = true; }
+  if (trees.update(cam, d)) shadowDirty = true; labels.update(cam, d, ctl.getPolarAngle(), S.mode, S.past);
   if (finish) { scene.fog = null; finish.render(scene, cam, { range: d, exposure: ren.toneMappingExposure * (walk ? 1 + uni.night.value * .9 : 1), look: S.mode === 'model' ? 1 : 0, night: uni.night.value }); } else ren.render(scene, cam);
 }
-function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); slow = dt > .045 ? slow + 1 : Math.max(0, slow - .5); if (slow > 50 && (finish || ren.getPixelRatio() > .9)) { if (ren.getPixelRatio() > 1.3 || !finish) { ren.setPixelRatio(Math.max(.85, ren.getPixelRatio() * .78)); size(); } else { finish.dispose(); finish = null; scene.fog = haze; } slow = 0; S.lite = true; } } if (!test) requestAnimationFrame(loop); }
+function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); const less = pace.tick(dt, ren.getPixelRatio(), !!finish); if (less) { if (less.ratio) { ren.setPixelRatio(less.ratio); size(); } else { finish.dispose(); finish = null; scene.fog = haze; } S.lite = true; } } if (!test) requestAnimationFrame(loop); }
 window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, frame, step: (n, dt = .1) => { for (let i = 0; i < n; i++) cars.step(dt); }, get cars() { return cars; }, get walkers() { return walkers; }, get net() { return net; }, get parcels() { return parcels; }, get B() { return B; }, change, hooks, get after() { return S.after; }, get base() { return base; } };
 const verse = { done: false, skip: false }, shown = () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? performance.now();
 function lift() { verse.done = true; const left = waitLeft(performance.now(), shown(), verse.skip, !!location.hash); left ? setTimeout(() => document.body.classList.add('ready'), left) : document.body.classList.add('ready'); }

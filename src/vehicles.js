@@ -63,9 +63,10 @@ const BODIES = [                                  // [share of cars, shape]. Sha
 export const BODY = BODIES.map(([, o]) => ({ length: o.L }));
 export const bodyGeo = near => BODIES.map(([, o]) => car(o, near));
 // The same shapes with only a body, glass and roof, for the thousands of parked cars seen from far away.
-export const farGeo = () => BODIES.map(([, { L, W, belt, roof, cab, w1, bed, base = .2 }]) => shape(({ box, face }) => {
+export const farGeo = lights => BODIES.map(([, { L, W, belt, roof, cab, w1, bed, base = .2, nose = .62, tail = .7 }]) => shape(({ box, face }) => {
   const w = W / 2, [a, b, c, d] = cab, m = [(b + c) / 2, belt, 0], v = w - .07; box(-L / 2, L / 2, base, bed ? belt - .1 : belt, -w, w);
   for (const s of [1, -1]) face([[a, belt, v * s], [d, belt, v * s], [c, roof, w1 * s], [b, roof, w1 * s]], 3, m); face([[a, belt, v], [b, roof, w1], [b, roof, -w1], [a, belt, -v]], 3, m); face([[d, belt, v], [c, roof, w1], [c, roof, -w1], [d, belt, -v]], 3, m); face([[b, roof, w1], [c, roof, w1], [c, roof, -w1], [b, roof, -w1]], 0, m);
+  if (lights) for (const k of [1, -1]) for (const [x, y, g] of [[L / 2 + .02, nose - .06, 1], [-L / 2 - .02, tail, 2]]) face([[x, y - .1, k * w * .68 - .2], [x, y - .1, k * w * .68 + .2], [x, y + .1, k * w * .68 + .2], [x, y + .1, k * w * .68 - .2]], g, [0, y, k * w * .68]);
 }));
 const PAINT = [['#eceded', .24], ['#16181a', .2], ['#6f7579', .19], ['#b4b9bc', .12], ['#2c4766', .09], ['#7e2723', .07], ['#3f4a44', .04], ['#8a8172', .03], ['#40566b', .02]];
 const choose = (L, w) => { let r = Math.random() * L.reduce((s, x) => s + w(x), 0); return Math.max(0, L.findIndex(x => (r -= w(x)) < 0)); };

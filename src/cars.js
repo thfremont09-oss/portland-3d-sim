@@ -5,7 +5,8 @@ import { linkTime } from './sim.js';
 import { Sim, FRAME_STRIDE, MARK_STRIDE, KINDS, DAY } from '../sim/src/engine.ts';
 import { Transit, busLanes } from '../sim/src/transit.ts';
 import { Gates } from './bridge.js';
-import { bodyGeo, BODY, truckGeo, busGeo, newCar, vehicleMaterial } from './vehicles.js';
+import { away, step, send } from './sight.js';
+import { bodyGeo, farGeo, BODY, truckGeo, busGeo, newCar, vehicleMaterial } from './vehicles.js';
 import { Network } from '../sim/src/network.ts';
 import { lightFor } from '../sim/src/signal.ts';
 import { toSpec, turnVolumes, RouteSampler, streetEdge, edgeAlong, streetAlong } from '../sim/src/twin.ts';
@@ -16,13 +17,14 @@ const TRUCKS = 0;                                 // share of page-placed vehicl
 const KIND = ['car', 'bus', 'truck'];             // the engine's kind codes
 const BUS_PAINT = new THREE.Color('#e9ebea');
 const MPH = .44704;
+const FAR = [140, 420];                          // metres from the camera where a car gets simpler, then simplest
 const CRASH = { length: 36, min: 40, edge: 15, cones: 800 };
 
 export class Cars {
   constructor(scene, net, max) {
     this.net = net; this.max = max; this.info = new Map(); this.scale = 1; this.due = 0; this.nextId = 1; this.night = { value: 0 }; this.gates = new Gates(scene);
     const fleet = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.material(), n); m.frustumCulled = false; m.castShadow = true; m.count = 0; m.stop = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); geo.setAttribute('stop', m.stop); scene.add(m); return m; };
-    this.bodies = bodyGeo(true).map(g => fleet(g, max)); this.mesh = this.bodies[0]; this.trucks = fleet(truckGeo(), Math.max(50, Math.ceil(max * TRUCKS * 2))); this.buses = fleet(busGeo(), 200); this.pose = new Map(); this.ground = null;
+    this.tiers = [bodyGeo(true), bodyGeo(false), farGeo(true)].map(t => t.map(g => fleet(g, max))); this.bodies = this.tiers[0]; this.mesh = this.bodies[0]; this.trucks = fleet(truckGeo(), Math.max(50, Math.ceil(max * TRUCKS * 2))); this.buses = fleet(busGeo(), 200); this.pose = new Map(); this.ground = null;
     this.live = { blocks: [], limits: new Map() };
     const cone = new THREE.ConeGeometry(.24, .72, 10).translate(0, .36, 0);
     this.cones = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .6, emissive: '#5a1400' }), CRASH.cones); this.cones.frustumCulled = false; this.cones.castShadow = true; this.cones.count = 0; scene.add(this.cones);
@@ -129,23 +131,24 @@ export class Cars {
   // Guessing ahead instead made cars freeze at the end of a block and then jump into the junction.
   // The engine sends each vehicle's front; the model is drawn half its length behind it, at real size at every zoom.
   draw(zoom) {
-    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = 1, now = this.is ??= this.snap(), was = this.was, u = was && Math.abs(now.t - was.t - DT) < .01 ? Math.min(1, this.due / DT) : 1, f = now.f, w = was?.f, kinds = now.kinds, meshes = [...this.bodies, this.buses, this.trucks], used = new Array(meshes.length).fill(0), nb = this.bodies.length;
+    const { sim, net, m, q, v, s, up } = this; if (!sim) return; const k = this.scale = 1, now = this.is ??= this.snap(), was = this.was, u = was && Math.abs(now.t - was.t - DT) < .01 ? Math.min(1, this.due / DT) : 1, f = now.f, w = was?.f, kinds = now.kinds, kindsOf = this.bodies.length, meshes = [...this.tiers.flat(), this.buses, this.trucks], used = new Array(meshes.length).fill(0), nb = this.tiers.length * kindsOf;
     const clock = now.t + this.due, dt = Math.min(1, Math.max(0, clock - (this.drawnAt ?? clock))), soft = 1 - Math.exp(-dt * 9), softer = 1 - Math.exp(-dt * 6); this.drawnAt = clock; const e = this.e ??= new THREE.Euler(0, 0, 0, 'YXZ');
     if (this.pose.size > f.length / FRAME_STRIDE * 2 + 200) for (const id of this.pose.keys()) if (!now.row.has(id)) this.pose.delete(id);
     for (const x of meshes) x.material = this.mesh.material;
     for (let o = 0, n = 0; o < f.length; o += FRAME_STRIDE, n++) {
       const kc = kinds[n], id = f[o], it = this.info.get(id); if (!it && kc !== 1) continue;
-      const j = kc === 1 ? nb : kc === 2 ? nb + 1 : it.color?.body ?? 1, mesh = meshes[j], i = used[j]; if (i >= mesh.instanceMatrix.count) continue;
+      const body = it?.color?.body ?? 1;
       let x = f[o + 1], z = f[o + 2], h = f[o + 3], road = now.road[n]; const p = u < 1 ? was.row.get(id) : undefined;
       if (p !== undefined && Math.hypot(w[p + 1] - x, w[p + 2] - z) < 12) { x = w[p + 1] + (x - w[p + 1]) * u; z = w[p + 2] + (z - w[p + 2]) * u; const r = was.road[p / FRAME_STRIDE]; road = r + (road - r) * u; h -= Math.atan2(Math.sin(h - w[p + 3]), Math.cos(h - w[p + 3])) * (1 - u); }
       let a = this.pose.get(id); const fresh = !a; if (fresh) this.pose.set(id, a = { h, y: null, tilt: 0, v: now.v[n], stop: 0 });
       a.h += Math.atan2(Math.sin(h - a.h), Math.cos(h - a.h)) * (fresh || dt === 0 ? 0 : soft); h = a.h;
-      const len = kc === 1 || kc === 2 ? KINDS[KIND[kc]].length : BODY[j].length, cx = Math.cos(h), cz = -Math.sin(h), [y, tilt] = this.lie(road, now.rise[n], net.edges[f[o + 4]].hwy, x, z, cx, cz, len);
+      const len = kc === 1 || kc === 2 ? KINDS[KIND[kc]].length : BODY[body].length, cx = Math.cos(h), cz = -Math.sin(h), [y, tilt] = this.lie(road, now.rise[n], net.edges[f[o + 4]].hwy, x, z, cx, cz, len);
       if (a.y === null || Math.abs(y - a.y) > 4) { a.y = y; a.tilt = tilt; } else { a.y += (y - a.y) * softer; a.tilt += (tilt - a.tilt) * softer; }
       if (dt > 0) { const slow = (a.v - now.v[n]) / DT; if (a.t !== now.t) { a.braking = now.v[n] < .4 || slow > .5; a.v = now.v[n]; a.t = now.t; } a.stop += ((a.braking ? 1 : 0) - a.stop) * soft; }
-      v.set(x - cx * len / 2, a.y, z - cz * len / 2); q.setFromEuler(e.set(0, h, a.tilt)); s.set(k, k, k); m.compose(v, q, s); mesh.setMatrixAt(i, m); mesh.setColorAt(i, it?.color || BUS_PAINT); mesh.stop.array[i] = a.stop; used[j] = i + 1;
+      v.set(x - cx * len / 2, a.y, z - cz * len / 2); const D = away(v.x, v.y, v.z); if (D < 0) continue; const j = kc === 1 ? nb : kc === 2 ? nb + 1 : step(D, FAR) * kindsOf + body, mesh = meshes[j], i = used[j]; if (i >= mesh.instanceMatrix.count) continue;
+      q.setFromEuler(e.set(0, h, a.tilt)); s.set(k, k, k); m.compose(v, q, s); mesh.setMatrixAt(i, m); mesh.setColorAt(i, it?.color || BUS_PAINT); mesh.stop.array[i] = a.stop; used[j] = i + 1;
     }
-    meshes.forEach((x, j) => { x.count = used[j]; x.instanceMatrix.needsUpdate = true; x.stop.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; });
+    meshes.forEach((x, j) => { x.count = used[j]; x.visible = used[j] > 0; for (const b of [x.instanceMatrix, x.instanceColor, x.stop]) send(b, used[j]); });
     let n = 0; s.set(k, k, k);
     const mk = sim.work.size ? sim.marks() : null;
     if (mk) for (let o = 0; o < mk.length && n < CRASH.cones; o += MARK_STRIDE) { v.set(mk[o], this.height(net.edges[mk[o + 3]], mk[o + 4]) + .24, mk[o + 1]); q.setFromAxisAngle(up, mk[o + 2]); m.compose(v, q, s); this.cones.setMatrixAt(n++, m); }

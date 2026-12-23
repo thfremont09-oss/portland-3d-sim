@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { away, step, send } from './sight.js';
 import { DAY } from '../sim/src/engine.ts';
-import { dailyPlans, PLANS } from '../sim/src/plans.ts';
+import { plansInSteps, PLANS } from '../sim/src/plans.ts';
 import { decodePopulation } from '../sim/src/population.ts';
 import { walkNet } from '../sim/src/walk.ts';
 import { crowdInSteps, SEASONS } from '../sim/src/crowd.ts';
@@ -11,9 +12,10 @@ const PANTS = ['#2b3a55', '#23262b', '#6f6350', '#4a4f57', '#8a8272', '#39465e']
 const BODY = 0, SKINNED = 1, HAIRY = 2, LEG = 3, SHOE = 4, LONG = 5, BAG = 6, STRIDE = 1.45;
 const pick = (k, n, salt) => Math.floor(((k * .754877 + salt) % 1) * n);
 const rgbs = list => list.map(c => new THREE.Color(c));
-const MAX = 9000, CLOSE = 220, FACE = 34, JUMP = 60, SIDEWALK = .5, SEEN = 2600;
+const MAX = 9000, CLOSE = 220, FACE = 34, NEAR = [FACE, 90, 220], JUMP = 60, SIDEWALK = .5, SEEN = 2600;
 const wrap = t => ((t % DAY) + DAY) % DAY;
 
+async function inSlices(work, t = performance.now()) { for (;;) { const r = work.next(); if (r.done) return r.value; if (performance.now() - t > 6) { await new Promise(go => setTimeout(go)); t = performance.now(); } } }
 export function figure(far) {
   const parts = [], add = (g, part, x, y, z, swing = 0) => {
     g = g.toNonIndexed().translate(x, y, z); g.deleteAttribute('uv'); const n = g.attributes.position.count;
@@ -29,6 +31,12 @@ export function figure(far) {
     add(tube(.085, .055, .82, 7, 2), LEG, 0, .47, side * .088, side); add(new THREE.BoxGeometry(.25, .08, .095), SHOE, .045, .04, side * .088, side);
     add(tube(.055, .042, .52, 6), BODY, 0, 1.16, side * .245, -side * 2); if (!far) add(new THREE.SphereGeometry(.045, 5, 4), SKINNED, 0, .87, side * .245, -side * 2);
   }
+  return mergeGeometries(parts);
+}
+export function speck() {                              // a few flat shapes, for people only a dozen pixels tall
+  const parts = [], add = (g, part, swing = 0) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const n = g.attributes.position.count; g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('swing', new THREE.BufferAttribute(new Float32Array(n).fill(swing), 1)); parts.push(g); };
+  add(new THREE.CylinderGeometry(.19, .15, .62, 4, 1, true).scale(.7, 1, 1.1).translate(0, 1.13, 0), BODY); add(new THREE.OctahedronGeometry(.125).scale(1, 1.25, .95).translate(.01, 1.62, 0), SKINNED); add(new THREE.OctahedronGeometry(.13).scale(1, .9, 1).translate(-.02, 1.7, 0), HAIRY);
+  for (const s of [-1, 1]) { add(new THREE.CylinderGeometry(.085, .06, .86, 3, 1, true).translate(0, .43, s * .088), LEG, s); add(new THREE.CylinderGeometry(.055, .042, .56, 3, 1, true).translate(0, 1.12, s * .245), BODY, -s * 2); }
   return mergeGeometries(parts);
 }
 export function closeUp() {                             // the same person with a shaped body and a face, for anyone near the camera
@@ -75,15 +83,14 @@ export function cloth(shade, night) {
 export class Walkers {
   constructor(scene, T, night) {
     this.T = T; this.active = []; this.stand = []; this.sets = {}; this.day = 'weekday'; this.season = 'fall'; this.walks = []; this.next = 0; this.at = undefined;
-    const body = figure(false), each = n => new THREE.InstancedBufferAttribute(new Float32Array(MAX * n), n).setUsage(THREE.DynamicDrawUsage); this.look = each(4); this.gait = each(2); this.near = body; this.far = figure(true); for (const g of [this.near, this.far]) { g.setAttribute('look', this.look); g.setAttribute('gait', this.gait); }
-    this.mesh = new THREE.InstancedMesh(body, cloth(false, night), MAX); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.customDepthMaterial = cloth(true, night); this.mesh.setColorAt(0, SHIRTS[0]); this.mesh.count = 0; scene.add(this.mesh);
-    const g = closeUp(), own = n => new THREE.InstancedBufferAttribute(new Float32Array(CLOSE * n), n).setUsage(THREE.DynamicDrawUsage); g.setAttribute('look', own(4)); g.setAttribute('gait', own(2)); this.close = new THREE.InstancedMesh(g, this.mesh.material, CLOSE); this.close.customDepthMaterial = this.mesh.customDepthMaterial; this.close.frustumCulled = false; this.close.castShadow = this.close.receiveShadow = true; this.close.setColorAt(0, SHIRTS[0]); this.close.count = 0; scene.add(this.close);
+    const skin = cloth(false, night), shade = cloth(true, night), each = (max, n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage);
+    this.tiers = [[closeUp(), CLOSE], [figure(false), 1500], [figure(true), 3000], [speck(), MAX]].map(([g, max], i) => { g.setAttribute('look', each(max, 4)); g.setAttribute('gait', each(max, 2)); const o = new THREE.InstancedMesh(g, skin, max); o.customDepthMaterial = shade; o.frustumCulled = false; o.castShadow = true; o.receiveShadow = !i; o.setColorAt(0, SHIRTS[0]); o.count = 0; scene.add(o); return o; });
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.size = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
   async plan(net, cars) {
     const [population, places, venues] = await Promise.all(['population', 'places', 'venues'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
     this.w = walkNet(net.nodes.map(([x, z]) => [x / 10, z / 10]), net.edges, [...(cars.plans?.keys() ?? [])]); this.clear(net);
-    const plans = dailyPlans(decodePopulation(population, net.zones), places, cars.sim.net, this.w, net.zones.slice(0, net.gates), 7, (cars.transit?.where ?? []).filter(([x]) => Number.isFinite(x)));
+    const plans = await inSlices(plansInSteps(decodePopulation(population, net.zones), places, cars.sim.net, this.w, net.zones.slice(0, net.gates), 7, (cars.transit?.where ?? []).filter(([x]) => Number.isFinite(x))));
     this.work = plans.walks.map((x, k) => ({ ...x, k, depart: wrap(x.depart), skip: 0, start: this.startOf(x.links) }));
     this.homes = net.zones.slice(net.gates).map(n => [net.nodes[n][0] / 10, net.nodes[n][1] / 10]); this.names = net.edges.map(e => e.n); this.rows = venues.venues; await this.use(this.day); this.sets.saturday ??= this.fill('saturday');
   }
@@ -182,16 +189,15 @@ export class Walkers {
       s -= d;
     }
   }
-  draw(dist, mode, eye) {
-    const { mesh, close, m, q, v, size, up, T } = this; close.count = 0;
-    if (dist > SEEN || !/model/.test(mode)) { mesh.count = 0; return; }
-    mesh.geometry = dist > 160 ? this.far : this.near; const big = Math.min(2.6, Math.max(1, dist / 220)); mesh.count = 0;
-    const put = (who, beat, moving) => { const o = eye && close.count < CLOSE && v.distanceToSquared(eye) < FACE * FACE ? close : mesh; if (o.count >= MAX) return; const n = o.count++, w = .9 + who.look[3] * .06; size.set(big * who.tall * w, big * who.tall, big * who.tall * w); o.setMatrixAt(n, m.compose(v, q, size)); o.setColorAt(n, who.shirt); o.geometry.attributes.look.set(who.look, n * 4); o.geometry.attributes.gait.setXY(n, beat, moving); };
+  draw(dist, mode) {
+    const { tiers, m, q, v, size, up, T } = this; for (const o of tiers) o.count = 0; if (dist > SEEN || !/model/.test(mode)) { for (const o of tiers) o.visible = false; return; }
+    const big = Math.min(2.6, Math.max(1, dist / 220));
+    const put = (who, beat, moving) => { const D = away(v.x, v.y, v.z, 14); if (D < 0) return; let j = step(D, NEAR); while (j < 3 && tiers[j].count >= tiers[j].instanceMatrix.count) j++; const o = tiers[j]; if (o.count >= o.instanceMatrix.count) return; const n = o.count++, w = .9 + who.look[3] * .06; size.set(big * who.tall * w, big * who.tall, big * who.tall * w); o.setMatrixAt(n, m.compose(v, q, size)); o.setColorAt(n, who.shirt); o.geometry.attributes.look.set(who.look, n * 4); o.geometry.attributes.gait.setXY(n, beat, moving); };
     for (const p of this.active) {
       const at = this.spot(p); if (!at) continue; const [x, z, h, road] = at;
       v.set(x, T.h(x, z) + (road ? .38 : SIDEWALK), z); q.setFromAxisAngle(up, -h); put(p.who, p.gone / STRIDE * 6.2832 % 6.2832, p.still ? 0 : 1);
     }
     for (const p of this.stand) { v.set(p.x, p.y, p.z); q.setFromAxisAngle(up, -p.h); put(p.who, 0, 0); }
-    for (const o of [mesh, close]) for (const b of [o.instanceMatrix, o.instanceColor, o.geometry.attributes.look, o.geometry.attributes.gait]) b.needsUpdate = true;
+    for (const o of tiers) { o.visible = o.count > 0; for (const b of [o.instanceMatrix, o.instanceColor, o.geometry.attributes.look, o.geometry.attributes.gait]) send(b, o.count); }
   }
 }
