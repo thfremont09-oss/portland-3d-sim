@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { hash, inRing } from './city.js';
 
-const BOARD = [['#16302b', '#e8dcb8'], ['#1b2433', '#e9e4d6'], ['#5b1d1a', '#f0e2c4'], ['#211d1a', '#dcb868'], ['#e6dfcd', '#2a2a28'], ['#2d3a26', '#efe6cf'], ['#1d1d1f', '#f1efe9']], FONT = ['700 38px Georgia, serif', '600 36px "Gill Sans", Overpass, sans-serif', 'italic 600 38px Georgia, serif', '800 34px Overpass, Arial, sans-serif'], ACROSS = 6, CW = 340, CH = 60;
+const BOARD = [['#16302b', '#e8dcb8'], ['#1b2433', '#e9e4d6'], ['#5b1d1a', '#f0e2c4'], ['#211d1a', '#dcb868'], ['#e6dfcd', '#2a2a28'], ['#2d3a26', '#efe6cf'], ['#1d1d1f', '#f1efe9']], FONT = ['700 38px Georgia, serif', '600 36px "Gill Sans", Libre Franklin, sans-serif', 'italic 600 38px Georgia, serif', '800 34px Libre Franklin, Arial, sans-serif'], ACROSS = 6, CW = 340, CH = 60;
 export function makeSigns(venues, B, uni, small) {
   const rows = venues.filter(v => v[0] && (v[1] !== 'hotel' || v[0].length < 30)), down = Math.ceil(rows.length / ACROSS), k = small ? .5 : 1, c = document.createElement('canvas'); c.width = ACROSS * CW * k; c.height = down * CH * k; const x = c.getContext('2d'); x.scale(k, k); x.textAlign = 'center'; x.textBaseline = 'middle';
   const P = [], U = [], N = [], G = [], taken = new Map(); let I = 0;
