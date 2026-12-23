@@ -6,7 +6,7 @@ import { FRAME_STRIDE } from '../sim/src/engine.ts';
 let ctx = null, on = false, out, beds, next = { gull: 0, step: 0 }, look = 0;
 const RATE = 22050, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ear = {};
 const ICON = '<svg viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8z"/><path class="w" d="M13 7.5a3.5 3.5 0 010 5M15.2 5a7 7 0 010 10"/><path class="m" d="M13.5 8l4 4M17.5 8l-4 4"/></svg>';
-for (const [id, spot] of [['#nav', 'beforeend'], ['#foot', 'afterbegin']]) $(id).insertAdjacentHTML(spot, `<button data-sound aria-pressed="false" aria-label="Street sound" title="Street sound">${ICON}</button>`);
+$('#foot').insertAdjacentHTML('afterbegin', `<button data-sound aria-pressed="false" aria-label="Street sound" title="Street sound">${ICON}</button>`);
 const buttons = [...document.querySelectorAll('[data-sound]')];
 
 export function voices(count, seconds, seed) {   // many people talking at once: buzzing pitches shaped by vowels, in short syllables

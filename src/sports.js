@@ -233,8 +233,6 @@ export function sportsFrame(dt, dist) {
   for (const [, p] of pools) p.visible = false; if (lit && seen) { for (const o of games) if (o.g.lit) { const p = wash(o.g); p.visible = true; p.material.opacity = dark * (o.g.id === 'fitz' ? .16 : .3); } if (id === 'fitz' && fill) { const p = wash(FIELDS[0]); p.visible = true; p.material.opacity = dark * .24; } }
 }
 
-// "Go to… a pickup game" in the places menu, a different one each time
 let nextUp = 0;
 export function findGame() { if (!games.length) { setTime(18); playing(18); key = ''; sportsFrame(0, 500); } const o = games[nextUp++ % games.length]; if (!/model|traffic|parking/.test(S.mode)) setMode('model'); goTo([[o.g.ball ? on(o.g, o.g.L, 0)[0] : o.g.x, 0, o.g.ball ? on(o.g, o.g.L, 0)[1] : o.g.z], o.g.ball ? 130 : clamp(o.g.L * 1.7, 75, 150), .95, ctl.getAzimuthalAngle()]); return o; }
-$('#place').addEventListener('change', e => { if (e.target.value === 'A pickup game') findGame(); }, true);
-export function watch(id) { if (!onField(S.hour)) setTime(KICK + .4); setMode('model'); const G = ground(id), c = G.place(0, 0); goTo([[c[0], 0, c[1]], small ? 230 : 190, .98, id === 'cass' ? -1.9 : 2.35]); }
+export function watch(id) { hooks.tab('city'); if (!onField(S.hour)) setTime(KICK + .4); setMode('model'); const G = ground(id), c = G.place(0, 0); goTo([[c[0], 0, c[1]], small ? 230 : 190, .98, id === 'cass' ? -1.9 : 2.35]); }

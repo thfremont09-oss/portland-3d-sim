@@ -13,7 +13,7 @@ const V = new THREE.Vector3();
 
 // ---------------------------------------------------------------- height limits
 
-const BINS = [[45, '#6fc1c0', '35 to 45 ft'], [55, '#b7cf94', '50 to 55 ft'], [65, '#8dc75a', '65 ft'], [85, '#f6dc4f', '75 to 85 ft'], [125, '#e08a45', '105 to 125 ft'], [180, '#c9829c', '180 ft'], [250, '#a476c0', '250 ft'], [999, '#614796', '325 ft']];
+export const BINS = [[45, '#6fc1c0', '35 to 45 ft'], [55, '#b7cf94', '50 to 55 ft'], [65, '#8dc75a', '65 ft'], [85, '#f6dc4f', '75 to 85 ft'], [125, '#e08a45', '105 to 125 ft'], [180, '#c9829c', '180 ft'], [250, '#a476c0', '250 ft'], [999, '#614796', '325 ft']];
 export function limit(i) {
   const p = parcels[i], z = rules.zones[p[10]], m = rules.lots[p[1]];
   if (m) return { ft: m[0], lo: m[1], hi: m[2], map: true, z };
@@ -85,10 +85,10 @@ export function ghosts() {
   for (const it of issues) {
     if (!it.shape || !shown.has(it.id) || it.p < 0) continue;
     if (it.shape.kind === 'stadium') under.push(it.shape);
-    else if (it.shape.ft > 0) { block(parcels[it.p], it.shape.ft, '#c21583', glass); }
+    else if (it.shape.ft > 0 && (S.tab === 'plan' || S.story)) { block(parcels[it.p], it.shape.ft, '#c21583', glass); }
   }
   showStadium(under.length > 0); clearUnder(under); hooks.covered = under.length || hooks.built?.any() ? (x, z) => under.length > 0 && onSite(x, z) || hooks.built.covers(x, z) : null; hooks.ghosts?.();   // no parked cars on a stand-in's field
-  if (boxOn && S.sel?.kind === 'lot' && S.sel.p >= 0) { const l = limit(S.sel.p); if (l.ft) block(parcels[S.sel.p], l.ft, '#0b7f8f', glass); }
+  if (boxOn && S.tab === 'plan' && S.sel?.kind === 'lot' && S.sel.p >= 0) { const l = limit(S.sel.p); if (l.ft) block(parcels[S.sel.p], l.ft, '#0b7f8f', glass); }
   redraw();
 }
 
@@ -215,8 +215,14 @@ async function put(id, data) {
   db.collection('issues').onSnapshot(s => { const next = {}; s.docs.forEach(d => next[d.id] = d.data()); saved = next; merge(); }, e => console.warn(e));
 })().catch(e => console.warn(e));
 
-// Two left-hand panels take turns being open.
-const panels = { plan: $('#plan'), issues: $('#issues') };
-export function toggle(name) { for (const k in panels) { const on = k === name; panels[k].classList.toggle('open', on); panels[k].firstElementChild.setAttribute('aria-expanded', on); } }
-$('#planb').onclick = () => toggle(panels.plan.classList.contains('open') ? null : 'plan');
-$('#issueb').onclick = () => toggle(panels.issues.classList.contains('open') ? null : 'issues');
+const panels = { map: $('#maptool'), plan: $('#plan'), issues: $('#issues') }, tabs = [...document.querySelectorAll('[data-tool]')];
+export function toggle(name) {
+  if (!name && !small) return;
+  for (const k in panels) panels[k].classList.toggle('open', k === name);
+  tabs.forEach((b, i) => { const on = b.dataset.tool === name; b.setAttribute('aria-selected', on); b.tabIndex = on || !name && !i ? 0 : -1; });
+}
+tabs.forEach((b, i) => {
+  b.onclick = () => toggle(small && b.getAttribute('aria-selected') === 'true' ? null : b.dataset.tool);
+  b.onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); const t = tabs[(i + d + tabs.length) % tabs.length]; t.focus(); t.click(); } };
+});
+toggle(small ? null : 'map');

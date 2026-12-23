@@ -16,7 +16,8 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 
 - `src/index.js`: entry point. Connects the files below through `hooks`, which `main.js` calls when they exist.
 - `src/main.js`: page, camera, lot and street cards, picking, time and season
-- `src/games.js`: the "Try a change" panel, Hearts of Pine game days, and the plain-words summary of what a change does
+- `src/views.js`: the City and Planning tabs, the map layer buttons, pop-ups, the walking figure and the small City card. `src/layers.js` has the layer rules and the `#p=` part of links, tested by `test/layers.test.mjs`. `S.tab` is `city` or `plan`. `S.land` and `S.street` are the layers on the map, and `S.mode` is the street layer, else the land layer, else `model`.
+- `src/games.js`: the Changes panel in Planning, Hearts of Pine game days, and the plain-words summary of what a change does
 - `src/parking.js`: street parking. Parked cars join and leave the moving traffic.
 - `src/planning.js`: height limits, allowed uses, planning issues and stand-in buildings
 - `src/stadium.js`: the proposed Cassidy Point stadium, modeled by hand from the club's December 2026 drawings (heartsofpine.com/cassidypoint, by SMRT and Gensler). It is built the first time it is shown, hides the five buildings it would replace, and levels the ground under itself while it shows. It also lists every seat, for the crowd. Don't copy the drawings into the repo: they are copyrighted

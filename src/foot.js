@@ -1,11 +1,12 @@
 // "See it from the sidewalk": the camera at eye height, on foot.
-import { city, S, T, net, B, parcels, cam, ctl, $, hooks, goTo, setMode, redraw, select, edgeAt, buildingAt, small } from './main.js';
+import { city, S, T, net, B, parcels, cam, ctl, $, hooks, goTo, show, setSeason, redraw, select, edgeAt, buildingAt, small } from './main.js';
 import { inRing } from './city.js';
 import { spots } from './parking.js';
 import { spaces } from './lots.js';
 
 const EYE = 1.65, KERB = .42, PACE = 5.5, TURN = 1.5, FAR = 90;
 const me = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0 }, held = new Set();
+const NONE = { land: null, street: null };
 let fov = cam.fov;
 
 const solid = (x, z) => buildingAt(x, z).some(i => !hooks.built?.hides(B.list[i]) && inRing(B.list[i].ring, x, z)) || !!hooks.built?.covers(x, z);
@@ -20,8 +21,8 @@ export const free = (x, z) => ![[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].so
 
 const HIGHWAY = /295|Ramp|Rinv|Rd Inv|Connector/i;
 const trunks = Array.from({ length: city.trees.length / 4 }, (_, i) => ({ x: city.trees[i * 4] / 10, z: city.trees[i * 4 + 1] / 10 }));
-export function spotFor(x, z, size) {            // the sidewalk with the clearest view of a place, far enough back to see it
-  const want = Math.max(16, size * .75 + 9), cars = [...spots, ...spaces, ...trunks].filter(q => Math.hypot(q.x - x, q.z - z) < 200); let best = null, top = 1e9;
+export function spotFor(x, z, size, want = Math.max(16, size * .75 + 9)) {            // the sidewalk with the clearest view of a place, far enough back to see it
+  const cars = [...spots, ...spaces, ...trunks].filter(q => Math.hypot(q.x - x, q.z - z) < 200); let best = null, top = 1e9;
   for (const e of net.edges) {
     if (HIGHWAY.test(e.n)) continue;
     for (let k = 1; k < e.P.length; k++) {
@@ -30,7 +31,7 @@ export function spotFor(x, z, size) {            // the sidewalk with the cleare
         const o = side * (e.w / 2 + 2.2), px = a[0] + (b[0] - a[0]) * s / L - (b[1] - a[1]) / L * o, pz = a[1] + (b[1] - a[1]) * s / L + (b[0] - a[0]) / L * o, d = Math.hypot(px - x, pz - z);
         let score = Math.abs(d - want) + (d < want * .6 ? 40 : 0); if (score >= top || !free(px, pz) || cars.some(q => Math.hypot(q.x - px, q.z - pz) < 3.1)) continue;
         for (let t = 2; t < d - size * .5; t += 2) if (solid(px + (x - px) * t / d, pz + (z - pz) * t / d)) { score += 60; break; }
-        if (score < top) { top = score; best = { x: px, z: pz, yaw: Math.atan2(px - x, pz - z), pitch: .1 }; }
+        if (score < top) { top = score; best = { x: px, z: pz, yaw: want ? Math.atan2(px - x, pz - z) : Math.atan2(a[0] - b[0], a[1] - b[1]), pitch: want ? .1 : .04 }; }
       }
     }
   }
@@ -40,10 +41,10 @@ const spotOnStreet = sel => { const e = net.edges[sel.e], p = sel.x === undefine
 
 export function enter(spot) {
   if (!spot) return false; Object.assign(me, spot); me.y = floor(me.x, me.z); if (!S.foot) fov = cam.fov;
-  S.foot = true; ctl.enabled = false; select(null); setMode('model'); document.body.classList.add('foot'); bar.hidden = false; said.textContent = ''; aim(); $('#f-on').focus({ preventScroll: true }); return true;
+  S.foot = true; ctl.enabled = false; select(null); show(NONE); document.body.classList.add('foot'); hooks.layout(); setSeason(S.season); bar.hidden = false; said.textContent = ''; aim(); $('#f-on').focus({ preventScroll: true }); return true;
 }
 export function leave() {
-  if (!S.foot) return; S.foot = false; held.clear(); ctl.enabled = true; cam.fov = fov; bar.hidden = true; document.body.classList.remove('foot'); hooks.saveLink?.();
+  if (!S.foot) return; S.foot = false; held.clear(); ctl.enabled = true; cam.fov = fov; bar.hidden = true; document.body.classList.remove('foot'); if (!S.story) { show(S.tab === 'plan' ? S.layers : NONE); hooks.layout(); setSeason(S.season); } hooks.saveLink?.();
   goTo([[me.x - Math.sin(me.yaw) * 20, 0, me.z - Math.cos(me.yaw) * 20], 260, .95, me.yaw]);
 }
 function aim() { cam.fov = innerWidth < innerHeight ? 72 : 56; cam.rotation.order = 'YXZ'; redraw(); }
@@ -64,7 +65,7 @@ export const where = () => ({ ...me });
 // ---------------------------------------------------------------- controls
 const bar = document.createElement('section'); bar.id = 'foot'; bar.className = 'panel'; bar.hidden = true; bar.setAttribute('aria-label', 'Walk around');
 const arrow = d => `<svg viewBox="0 0 20 20"><path d="${d}"/></svg>`;
-bar.innerHTML = `<button id="f-left" data-go="left" aria-label="Turn left">${arrow('M12 4l-6 6 6 6')}</button><button id="f-on" data-go="on" aria-label="Walk forward">${arrow('M4 12l6-6 6 6')}</button><button id="f-back" data-go="back" aria-label="Walk back">${arrow('M4 8l6 6 6-6')}</button><button id="f-right" data-go="right" aria-label="Turn right">${arrow('M8 4l6 6-6 6')}</button><p>${small ? 'Hold a button to walk. Drag to look.' : 'Arrow keys walk. Drag to look.'}<span role="status" id="f-said"></span></p><button class="link" id="f-link">Copy link</button><button class="add" id="f-out">Leave</button>`;
+bar.innerHTML = `<button id="f-left" data-go="left" aria-label="Turn left">${arrow('M12 4l-6 6 6 6')}</button><button id="f-on" data-go="on" aria-label="Walk forward">${arrow('M4 12l6-6 6 6')}</button><button id="f-back" data-go="back" aria-label="Walk back">${arrow('M4 8l6 6 6-6')}</button><button id="f-right" data-go="right" aria-label="Turn right">${arrow('M8 4l6 6-6 6')}</button><p>${small ? 'Hold a button to walk. Drag to look.' : 'Arrow keys walk. Drag to look.'}<span role="status" id="f-said"></span></p><button class="link" id="f-time" aria-expanded="false" aria-controls="day">Time</button><button class="link" id="f-link">Copy link</button><button class="add" id="f-out">Leave</button>`;
 document.body.append(bar); const said = $('#f-said');
 bar.querySelectorAll('[data-go]').forEach(b => { b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); held.add(b.dataset.go); }; b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => held.delete(b.dataset.go); b.oncontextmenu = e => e.preventDefault(); });
 $('#f-out').onclick = leave;
@@ -86,9 +87,12 @@ c.addEventListener('pointermove', e => { if (!S.foot || !look) return; me.yaw +=
 for (const k of ['pointerup', 'pointercancel']) c.addEventListener(k, () => { look = null; });
 
 export function card(sel) {
-  const b = hooks.planAt?.(sel.p), box = sel.kind === 'lot' && parcels[sel.p].box, one = !b && sel.b >= 0 && B.list[sel.b], r = one && one.box;
   $('#info header').insertAdjacentHTML('afterend', '<section class="stand"><button class="link" id="stand">See it from the sidewalk</button></section>');
-  $('#stand').onclick = () => enter(sel.kind === 'street' ? spotOnStreet(sel) : b ? spotFor(b.x, b.z, Math.max(b.w, b.d)) : (q => spotFor((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, Math.max(q[2] - q[0], q[3] - q[1])))(r || box));
+  $('#stand').onclick = () => lookAt(sel);
+}
+export function lookAt(sel) {
+  const b = hooks.planAt?.(sel.p), box = sel.kind === 'lot' && parcels[sel.p].box, one = !b && sel.b >= 0 && B.list[sel.b], r = one && one.box;
+  return enter(sel.kind === 'street' ? spotOnStreet(sel) : b ? spotFor(b.x, b.z, Math.max(b.w, b.d)) : (q => spotFor((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, Math.max(q[2] - q[0], q[3] - q[1])))(r || box));
 }
 export function open() { const s = read(location.hash); if (s) enter(s); }
 addEventListener('hashchange', () => { if (read(location.hash)) open(); });

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { buildGraph, assign, K_PEAK } from './sim.js';
 import { S, hooks, setBase, $, esc, num, small, prof, net, base, od as everydayTrips, T, cam, ctl, select, goTo, setMode, setTime, setSeason, change, refresh, useFlows, inspect } from './main.js';
 import { spots, byEdge, groups, closed, fullAt } from './parking.js';
-import { shown, ghosts } from './planning.js';
+import { shown, ghosts, toggle } from './planning.js';
 
 const V = new THREE.Vector3();
 
@@ -71,7 +71,7 @@ async function gameSim(id, changes) {
 }
 async function recalc() {
   const id = ++run;
-  $('#plan').classList.add('busy');
+  $('#plan').classList.add('busy'); if (S.tab === 'plan' && !S.story && !small) toggle('plan');
   await new Promise(r => setTimeout(r));
   if (!game) for (const p of spots) p.game = 0;
   const extra = hooks.trips?.(), next = S.changes.size || extra ? await simulate(S.changes, extra || everydayTrips, 1) : null;
@@ -91,7 +91,7 @@ function apply() {
   hooks.now = s ? [phase === 'arrive' ? 'Normal, 6 PM' : 'Normal, 9 PM', 'Cars an hour at this time without a game', 'Game day'] : null;
   if (!S.after && S.view === 'diff') S.view = 'after';
   if (S.after && S.want) { S.view = S.want; S.want = null; }
-  useFlows(S.view === 'before' || !S.after ? base : S.after);
+  useFlows(S.view === 'before' && S.tab === 'plan' || !S.after ? base : S.after);
   refresh(); panel();
 }
 let raised = false; // did a game day put the Cassidy Point stadium on the map?
@@ -204,7 +204,7 @@ const PRE = [
 ];
 export function panel() {
   const box = $('#planbody'), mine = hooks.plans?.() || [], switched = hooks.shift?.get() || 0, n = S.labels.length + mine.length + (switched ? 1 : 0) + (game ? 1 : 0);
-  $('#count').textContent = n || ''; $('#count').hidden = !n;
+  $('#count').textContent = n || ''; $('#count').hidden = !n; $('#mine').hidden = !n; $('#mine').textContent = `This city includes your ${n === 1 ? 'change' : n + ' changes'}`;
   const busy = ((S.changes.size || mine.length || switched) && !peakAfter) || (game && !sims.arrive), t = !busy && story();
   const seg = (attr, list, on) => `<div class="seg" role="group">${list.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>`;
   const bar = (o, top) => `<li><button data-street="${o.i}"><span>${esc(o.n)}</span><i><u class="${o.d > 0 ? 'up' : 'dn'}" style="width:${Math.max(4, Math.abs(o.d) / top * 100)}%"></u></i><b>${num(round(Math.abs(o.d)))} ${o.d > 0 ? 'more' : 'fewer'}</b></button></li>`;
@@ -238,7 +238,7 @@ export function panel() {
   const r = $('#share'); if (r) { r.oninput = () => r.previousElementSibling.textContent = r.value + '%'; r.onchange = () => { share = r.value / 100; S.want = S.view === 'diff' ? 'diff' : null; recalc(); }; }
   tags(c);
 }
-hooks.panel = panel;
+hooks.panel = panel; hooks.reapply = apply;
 
 // "240 more" labels on the map itself, for the streets that change most
 let tagged = [];
