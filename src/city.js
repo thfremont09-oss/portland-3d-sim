@@ -30,17 +30,17 @@ export function makeGround(city, parcels, T, size) {
   const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), sx = size / T.W, sz = size / T.H;
   const path = r => { x.moveTo((dm(r[0]) - T.x0) * sx, (dm(r[1]) - T.z0) * sz); for (let i = 2; i < r.length; i += 2) x.lineTo((dm(r[i]) - T.x0) * sx, (dm(r[i + 1]) - T.z0) * sz); x.closePath(); };
   const fill = (rings, col) => { x.fillStyle = col; x.beginPath(); rings.forEach(path); x.fill('evenodd'); };
-  const draw = lotColor => {
+  const draw = (lotColor, old) => {              // old: how the ground looked before today, from history.js
     x.globalCompositeOperation = 'source-over'; x.fillStyle = '#e8dcb4'; x.fillRect(0, 0, size, size);
-    fill(city.pen, lotColor ? '#dcdcd4' : '#c6c7b8');
-    parcels.forEach((p, i) => fill(p[0], lotColor ? lotColor(p, i) : groundTone(p)));
+    fill(city.pen, lotColor ? '#dcdcd4' : old ? '#b2b494' : '#c6c7b8');
+    parcels.forEach((p, i) => fill(p[0], lotColor ? lotColor(p, i) : old ? '#aeb18d' : groundTone(p)));
     if (!lotColor) city.parks.forEach(r => fill(r, '#86aa60'));
     x.lineWidth = Math.max(.6, .5 * sx); x.strokeStyle = lotColor ? 'rgba(255,255,255,.75)' : 'rgba(60,60,45,.14)'; x.beginPath(); parcels.forEach(p => p[0].forEach(path)); x.stroke();
-    x.save(); x.shadowColor = 'rgba(20,24,28,.5)'; x.shadowBlur = 4.5 * sx; x.fillStyle = 'rgba(40,42,44,.55)'; x.beginPath(); city.buildings.forEach(b => path(b[0][0])); x.fill(); x.restore();
-    x.globalCompositeOperation = 'destination-out'; city.ocean.forEach(r => fill(r, '#000')); x.globalCompositeOperation = 'source-over';
+    if (!old) { x.save(); x.shadowColor = 'rgba(20,24,28,.5)'; x.shadowBlur = 4.5 * sx; x.fillStyle = 'rgba(40,42,44,.55)'; x.beginPath(); city.buildings.forEach(b => path(b[0][0])); x.fill(); x.restore(); }
+    x.globalCompositeOperation = 'destination-out'; city.ocean.concat(old?.water || []).forEach(r => fill(r, '#000')); x.globalCompositeOperation = 'source-over';
   };
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  return { tex, draw: f => { draw(f); tex.needsUpdate = true; } };
+  return { tex, draw: (f, old) => { draw(f, old); tex.needsUpdate = true; } };
 }
 function groundTone(p) {
   const u = p[3]; if (/PARKING/.test(u)) return '#a3a7a6'; if (/FAMILY|ROOMING|BED/.test(u)) return '#a3b580'; if (/VACANT|LAND BANK/.test(u)) return '#a5aa7b';
@@ -126,7 +126,7 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
     else if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, rgb('#d6d0c2'), NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
     if (scan && !mark && !plain) { face.porch = porches(m, face, mid, Math.min(eave, front?.high ?? 0), front ? faces(front.x, front.z, front.nx, front.nz) : 0); extras(m, face, scan, mid, h, tilted, house); }
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    B.push({ i: B.length, front, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+    B.push({ i: B.length, n: bi, front, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
   });
   const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
 }

@@ -90,7 +90,7 @@ export class Trees {
     cam.getWorldDirection(this.dir); if (this.on === this.was && this.at.distanceToSquared(cam.position) < 9 && this.dir.dot(this.to) > .992) return; this.was = this.on; this.at.copy(cam.position); this.to.copy(this.dir);
     const [near, mid] = this.reach, { x, y, z } = cam.position, d = this.dir; for (const set of this.sets) for (const m of set) if (m) m.count = 0;
     for (const t of this.all) {
-      const dx = t.x - x, dy = t.y + 4 - y, dz = t.z - z, D = Math.hypot(dx, dy, dz), ahead = dx * d.x + dy * d.y + dz * d.z, set = this.sets[t.k]; if (D > 70 && ahead < D * .35 && D < mid * 3) continue;
+      if (t.off) continue; const dx = t.x - x, dy = t.y + 4 - y, dz = t.z - z, D = Math.hypot(dx, dy, dz), ahead = dx * d.x + dy * d.y + dz * d.z, set = this.sets[t.k]; if (D > 70 && ahead < D * .35 && D < mid * 3) continue;
       let m = D < near && set[t.k ? 0 : t.i % 2]; if (!m || m.count >= m.instanceMatrix.count) m = D < mid ? set[2] : set[3]; if (m.count >= m.instanceMatrix.count) m = set[3]; const j = m.count++; m.instanceMatrix.array.set(t.m, j * 16); m.instanceColor.setXYZ(j, t.c.r, t.c.g, t.c.b);
     }
     for (const set of this.sets) for (const m of set) if (m) { m.visible = this.on && m.count > 0; for (const b of [m.instanceMatrix, m.instanceColor]) { b.clearUpdateRanges(); b.addUpdateRange(0, m.count * b.itemSize); b.needsUpdate = true; } }

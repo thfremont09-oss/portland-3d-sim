@@ -18,6 +18,7 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `src/main.js`: page, camera, lot and street cards, picking, time and season
 - `src/menu.js`: the opening menu and the Menu button. `S.menu` is true while it is open.
 - `src/views.js`: the City and Planning tabs, the map layer buttons, pop-ups, the walking figure and the small City card. `src/layers.js` has the layer rules and the `#p=` part of links, tested by `test/layers.test.mjs`. `S.tab` is `city` or `plan`. `S.land` and `S.street` are the layers on the map, and `S.mode` is the street layer, else the land layer, else `model`.
+- `src/history.js` and `public/data/history.json`: the History button in City. A year slider from 1785 to today. Buildings rise in the year they were built, and streets, bridges and the shoreline step back to what old maps show. `S.past` is the year, or null for today. Made by `scripts/history.py`, which says where each date comes from, from the city's historic surveys, the assessor and `scripts/history_traced.json` (streets and shoreline, read by hand off old USGS maps). Rerun it after `export.py`, `net.py` or `heights.py`. If `net.json` changes, the street years in the traced file have to be redone, because they go by order. In past years, anything in the scene not marked `userData.old` is hidden with a camera layer and its updates stop, so new features are hidden in the past unless you mark them with `old()` in `main.js`.
 - `src/games.js`: the Changes panel in Planning, Hearts of Pine game days, and the plain-words summary of what a change does
 - `src/parking.js`: street parking. Parked cars join and leave the moving traffic.
 - `src/planning.js`: height limits, allowed uses, planning issues and stand-in buildings
@@ -75,6 +76,7 @@ Units: metres in code, decimetres in the data files. x is east, y is up, z is so
     python3 scripts/parking.py
     python3 scripts/roofs.py
     python3 scripts/heights.py
+    python3 scripts/history.py --fetch
     python3 scripts/fields.py
     python3 scripts/streets.py
     python3 scripts/lots.py
@@ -127,6 +129,7 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 - The West Commercial Street inset on the Height Map was not matched to lots. Setbacks and lot coverage are not in yet.
 - The stadium at Cassidy Point follows the club's conceptual drawings. Its position comes from matching their aerial view to three real buildings (the field came out 107 by 64 m, about right for soccer). Heights, seat counts and anything the drawings don't show are our estimate. No plans with measurements have been published.
 - Pickup games, players, watchers and fans are made up and feed nothing else. Hadlock Field stays empty. Which courts have lights: the Deering Oaks sand (pole in the 2020 scan and 2022 photo), the basketball courts beside it (pole in the photo, height guessed) and Fitzpatrick. The two volleyball nets are placed by guess.
+- History shows only buildings that still stand, so old years look emptier than they were. Lost buildings (Union Station, the Franklin Street blocks, the 1866 fire area) are the next step. 1,990 or so buildings have a year from the city's historic research, 294 have none we trust and show only at Today. Before 1889 the streets and shore are from the 1889 map, which is too new for those years. Hills, trees, parks, railways, wharves and names are today's. A merged outline gets one year, so an old house inside a newer building can show up late (the McLellan House does).
 - Issues people add are saved only on the claude.ai page, in its database (collection `issues`). Anywhere else they last until reload.
 
 ## Next up

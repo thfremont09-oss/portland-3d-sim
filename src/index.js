@@ -12,6 +12,7 @@ import * as sound from './sound.js';
 import * as sports from './sports.js';
 import * as views from './views.js';
 import * as menu from './menu.js';
+import * as history from './history.js';
 import { Gulls } from './gulls.js';
 
 const gulls = new Gulls(scene);
@@ -31,5 +32,5 @@ $('#info').addEventListener('change', e => { if (e.target.id === 'whole') $('#pa
 
 hooks.watch = sports.watch;
 hooks.walkers = () => window.twin.walkers;
-views.start(); parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open(); menu.open();
-Object.assign(window.twin, { menu, views, build, foot, stories, sound, sports, lots, parking, planning, games: games.peek });
+views.start(); parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open(); history.open(); menu.open();
+Object.assign(window.twin, { menu, views, history, build, foot, stories, sound, sports, lots, parking, planning, games: games.peek });

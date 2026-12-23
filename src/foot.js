@@ -40,7 +40,7 @@ export function spotFor(x, z, size, want = Math.max(16, size * .75 + 9)) {      
 const spotOnStreet = sel => { const e = net.edges[sel.e], p = sel.x === undefined ? e.P[e.P.length >> 1] : [sel.x, sel.z], s = spotFor(p[0], p[1], 0); if (!s) return null; const a = e.P[0], b = e.P.at(-1); return { ...s, yaw: Math.atan2(a[0] - b[0], a[1] - b[1]), pitch: .04 }; };
 
 export function enter(spot) {
-  if (!spot) return false; hooks.leaveMenu(); Object.assign(me, spot); me.y = floor(me.x, me.z); if (!S.foot) fov = cam.fov;
+  if (!spot) return false; hooks.leavePast?.(); hooks.leaveMenu(); Object.assign(me, spot); me.y = floor(me.x, me.z); if (!S.foot) fov = cam.fov;
   S.foot = true; ctl.enabled = false; select(null); show(NONE); document.body.classList.add('foot'); hooks.layout(); setSeason(S.season); bar.hidden = false; said.textContent = ''; aim(); $('#f-on').focus({ preventScroll: true }); return true;
 }
 export function leave() {
