@@ -49,11 +49,12 @@ const BRICK = list(['#93695d', '#9d7466', '#876055', '#a68474', '#8f6e62', '#9c7
 const SHINGLES = list(['#66666a', '#57585a', '#6f6c68', '#6f665e', '#5e6265', '#7a7771']), SLATE = list(['#5d6064', '#55575a', '#666266']), TAR = list(['#8f908c', '#a6a59f', '#7b7d7c', '#bcbab2', '#c9c7c0']);
 const WOODTRIM = rgb('#eeebe2'), DARKTRIM = rgb('#3d4649'), STONETRIM = rgb('#b9b09e'), BROWNSTONE = rgb('#8a6a58'), METAL = rgb('#7d8486');
 
-export function look({ use, year, h, core, old, name, tilted, r1, r2, r3 }) {
+export function look({ use, year, h, core, old, name, tilted, made, r1, r2, r3 }) {   // `made` is the material where a map gives it
   const fact = FACTS[name], church = /RELIGIOUS/.test(use) || /Church|Cathedral/.test(name) && !/FAMILY|CONDO/.test(use), home = /FAMILY|BED|ROOMING/.test(use) || (/CONDOMINIUMS|CONDO MASTER/.test(use) && h < 13), works = /WAREHOUSE|MANUF|AUXIL|TRANSPORT|WHOLES|INDUSTRIAL/.test(use) && !core;
   const style = fact ? fact[3] : year === 1900 && /Waterfront/.test(old) ? 1 : period(year), big = /FOUR|5 TO|11 TO|21/.test(use);
   let mat;
-  if (fact) mat = MAT[fact[0]];
+  if (made !== undefined) mat = made;
+  else if (fact) mat = MAT[fact[0]];
   else if (home && style < 3) mat = r2 < (big ? .42 : /THREE/.test(use) ? .12 : .05) + (old ? .22 : 0) + (style === 0 ? .15 : 0) ? MAT.brick : r2 > .84 && style > 0 ? MAT.shingle : MAT.clapboard;
   else if (home) mat = h > 14 ? (r2 < .55 ? MAT.brick : MAT.panel) : r2 < .1 ? MAT.brick : MAT.clapboard;
   else if (church) mat = r2 < .7 ? MAT.brick : MAT.stone;

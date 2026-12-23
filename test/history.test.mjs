@@ -18,3 +18,14 @@ test('the Franklin Arterial and I-295 are not there before they were built', () 
   net.edges.forEach((e, i) => { if (/Franklin/.test(e.n)) assert.ok(H.streets[i] >= 1967, `${e.n} in ${H.streets[i]}`); if (/^I-295/.test(e.n)) assert.ok(H.streets[i] >= 1971, `${e.n} in ${H.streets[i]}`); });
   assert.ok(H.gone.some(g => g.n === 'Franklin St' && g.from <= 1889 && g.to === 1967));
 });
+test('lost buildings have sensible years, heights and outlines', () => {
+  const L = read('lost'); assert.equal(L.count, city.buildings.length); assert.ok(L.buildings.length > 1000);
+  for (const [name, use, map, from, to, sure, until, how, made, parts] of L.buildings) {
+    assert.ok(use && (map === 1857 || map === 1954) && from < to && sure <= map && until <= to && until >= map, `${name}: ${from} to ${to}`); assert.ok(how >= 0 && how <= 2 && made >= 0 && made <= 3 && parts.length);
+    if (map === 1857) assert.equal(to, 1866, 'everything from the 1857 map is inside the burned area');
+    for (const [floors, eave, ridge, ...p] of parts) { assert.ok(floors <= 6 && eave >= 20 && eave < 300 && (!ridge || ridge > eave)); assert.ok(p.length >= 6 && p.length % 2 === 0); if (ridge) assert.equal(p.length, 8, 'a pitched roof needs four corners'); }
+  }
+});
+test('the names of householders printed on the 1857 map were left out', () => {
+  for (const b of read('lost').buildings) if (b[2] === 1857) assert.match(b[0], /^$|[Cc]hurch$/);
+});

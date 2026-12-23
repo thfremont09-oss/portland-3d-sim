@@ -1,26 +1,32 @@
 // "Through the years": the City view with a year slider. Buildings rise in the year they were built, and streets and the shoreline
-// step back to what old maps show. Only buildings that still stand are known, so lost ones are missing, and the panel says so.
-// Data and sources: scripts/history.py. While S.past is a year, the cars, people, parking and paint of today are hidden and paused.
+// step back to what old maps show. Lost buildings (lost.js) are in for three places only, and the panel says so.
+// Data and sources: scripts/history.py and scripts/lost.py. While S.past is a year, the cars, people, parking and paint of today are hidden and paused.
 import * as THREE from 'three';
 import { S, $, esc, hooks, city, T, net, B, parcels, uni, scene, ground, trees, labels, blocks, R, goTo, select, redraw, tag, calm } from './main.js';
 import { Mesh3, inRing, makeRail, pts, rgb } from './city.js';
 import { risen } from './facade.js';
+import { makeLost, STATION } from './lost.js';
 import * as sound from './sound.js';
 
 const FIRST = 1785, NOW = new Date().getFullYear(), body = document.body, panel = $('#past'), bar = $('#pyears'), playb = $('#pplay'), AWAY = 5;
 const MAPS = { 1889: 'a map surveyed in 1889', 1914: 'a map surveyed in 1914', 1944: 'a map surveyed in 1943 and 1944', 1956: 'a map made from 1956 air photos', 1975: 'map changes made from 1975 air photos' };
-const FRANKLIN = [[730, 0, -200], 1150, .78, -.35];
+const FRANKLIN = [[730, 0, -200], 1150, .78, -.35], FIRE = [[560, 0, 40], 1500, .8, -.35], DEPOT = [[-1262, 0, 690], 300, 1.08, 1.75];
 const TOLD = [       // what the line under the slider says from each year on. Sources are in scripts/history.py and on the About panel.
   [0, 'The harbor still comes up to Fore Street, but we have no map this old. Streets and shore are from 1889, so they are too new for this year.'],
   [1853, 'Commercial Street is finished, on filled harbor. The other streets and the shore are from an 1889 map.'],
-  [1866, 'The Great Fire of July 4 destroys 1,500 to 1,800 buildings. They aren’t shown. Streets and shore are from an 1889 map.'],
+  [1857, 'An 1857 map shows the blocks that burned nine years later. Heights and looks there are guesses. Streets and shore are from an 1889 map.'],
+  [1866, 'The Great Fire of July 4 destroys 1,500 to 1,800 buildings. About 600 of them could be traced, so they are gone from here on. Streets and shore are from an 1889 map.'],
   [1867, 'The years after the Great Fire. Streets and shore are from an 1889 map.'],
   [1889, 'Streets and shore are from a map surveyed in 1889. Back Cove still reaches into Bayside and Deering Oaks.'],
-  [1914, 'Streets and shore are from a map surveyed in 1914. Part of Back Cove has been filled in.'],
+  [1900, 'Streets and shore are from an 1889 map. Pale buildings along Franklin Street are on a 1954 map, but may be newer or older than this.'],
+  [1914, 'Streets and shore are from a map surveyed in 1914. Part of Back Cove has been filled in. Pale buildings along Franklin Street are known only from a 1954 map.'],
   [1944, 'Streets and shore are from a map surveyed in 1943 and 1944. More of the cove is filled in.'],
+  [1954, 'A 1954 fire insurance map shows the buildings along old Franklin Street, with their use, floors and walls.'],
   [1956, 'Streets are from a map made from 1956 air photos.'],
   [1958, 'The city clears Vine, Deer and Chatham streets: 92 homes and 27 businesses.'],
   [1960, 'Streets are from a map made from 1956 air photos. Old Franklin Street is still a narrow city street.'],
+  [1961, 'Union Station comes down on August 31, a year after the last train.'],
+  [1962, 'Streets are from a map made from 1956 air photos. Old Franklin Street is still a narrow city street.'],
   [1967, 'Clearing starts for the Franklin Arterial: 130 homes and businesses, and parts of Lancaster, Oxford, Federal and Newbury streets.'],
   [1969, 'The Franklin Arterial replaces the old, narrower Franklin Street.'],
   [1971, 'I-295 opens, partly on newly filled land in Back Cove.'],
@@ -30,7 +36,7 @@ const TOLD = [       // what the line under the slider says from each year on. S
   [1997, 'The Casco Bay Bridge replaces the Portland Bridge.'],
   [1999, 'No map we use dates the streets added after 1975, so most of them wait until today.'],
 ];
-let H, at = NOW, playing = 0, until = NOW, root, laid = [], shores = {}, depth, period = null, sweep = 0, wasLoud = false, count = [];
+let H, lost = null, at = NOW, playing = 0, until = NOW, root, laid = [], shores = {}, depth, period = null, sweep = 0, wasLoud = false, count = [];
 const has = (a, b, y) => a <= y && y < b, waterYear = y => y < 1914 ? 1889 : y < 1944 ? 1914 : y < 1971 ? 1944 : 0;
 const since = y => y === 1889 ? 0 : y;           // the oldest map is all we have for anything earlier
 const built = n => H.buildings[n] || [0, 0];
@@ -45,7 +51,9 @@ async function load() {
   for (let y = 1; y <= NOW; y++) count[y] += count[y - 1];
   const a = new THREE.BufferAttribute(born, 2); for (const m of blocks) m.geometry.setAttribute('born', a); depth = risen(uni);
   for (const l of labels.all) { if (l.b !== undefined) l.from = built(l.b)[0] || 9999; if (l.e !== undefined) l.from = since(H.streets[l.e]); }
-  roads(); drawBars(); return true;
+  roads(); drawBars();
+  try { lost = await makeLost(net, H, T, uni, city.buildings.length); root.add(lost.group); for (const t of trees.all) t.lost = lost.list.filter(b => t.x >= b.box[0] - 1 && t.x <= b.box[2] + 1 && t.z >= b.box[1] - 1 && t.z <= b.box[3] + 1); labels.all.push({ text: 'Union Station', kind: 'mark', x: -1312, z: 642, y: T.h(-1312, 642) + 44, rank: 5, from: STATION[0], to: STATION[1], old: true }); labels.all.sort((a, b) => a.rank - b.rank); } catch (e) { console.warn('lost buildings did not load', e); }
+  return true;
 }
 function drawBars() {                            // how many of today's buildings went up in each five years
   const n = [], step = 5; for (let y = FIRST; y < NOW; y += step) n.push(count[Math.min(NOW, y + step - 1)] - count[y - 1]); const top = Math.max(...n), w = 100 / ((NOW - FIRST) / step);
@@ -106,8 +114,8 @@ hooks.stood = i => { const y = built(B.list[i].n)[0]; return y > 0 && y <= S.pas
 hooks.laid = i => since(H.streets[i]) <= S.past;
 let treesFor = '';
 function plant(y) {                              // today's trees, minus any standing in old water or an old street
-  const k = waterYear(y), live = laid.map((g, i) => has(g.from, g.to, y) ? i : -1).filter(i => i >= 0), key = k + ':' + live; if (key === treesFor) return; treesFor = key;
-  for (const t of trees.all) t.off = inWater(k, t.x, t.z) || live.some(i => near(laid[i].P, t.x, t.z, laid[i].w / 2 + .5)); trees.at.x = 1e9;
+  const k = waterYear(y), live = laid.map((g, i) => has(g.from, g.to, y) ? i : -1).filter(i => i >= 0), key = k + ':' + live + ':' + (lost?.count(y) || 0); if (key === treesFor) return; treesFor = key;
+  for (const t of trees.all) t.off = inWater(k, t.x, t.z) || live.some(i => near(laid[i].P, t.x, t.z, laid[i].w / 2 + .5)) || !!t.lost?.some(b => lost.stood(b, y)); trees.at.x = 1e9;
 }
 function apply(y) {
   const past = y < NOW ? Math.floor(y) : null, was = S.past; S.past = past; uni.year.value = past === null ? 0 : y;
@@ -115,7 +123,7 @@ function apply(y) {
     if (was !== null) { away(false); root.visible = false; for (const m of blocks) m.customDepthMaterial = undefined; for (const t of trees.all) t.off = false; treesFor = ''; trees.at.x = 1e9; period = null; ground.draw(null); body.classList.remove('past'); if (wasLoud) sound.toggle(true); wasLoud = false; }
   } else {
     if (was === null) { away(true); root.visible = true; for (const m of blocks) m.customDepthMaterial = depth; body.classList.add('past'); wasLoud = sound.state().on; if (wasLoud) sound.toggle(false); }
-    if (past !== was) { for (const o of root.children) if (o.userData.a !== undefined) o.visible = has(o.userData.a, o.userData.b, past); plant(past); }
+    if (past !== was) { for (const o of root.children) if (o.userData.a !== undefined) o.visible = has(o.userData.a, o.userData.b, past); for (const o of lost?.group.children || []) o.visible = has(o.userData.a, o.userData.b, past); plant(past); }
     const k = waterYear(past); if (k !== period) { period = k; shore(k); for (const j in shores) shores[j].visible = +j === k; ground.draw(null, hooks.oldGround()); }
   }
   if (S.sel && past !== was) select(null); redraw();
@@ -125,7 +133,7 @@ function apply(y) {
 const num = n => n.toLocaleString('en-US');
 function say() {
   const y = Math.floor(at), today = y >= NOW, n = count[Math.min(y, NOW)], none = B.list.length - count[NOW]; if (+bar.value !== y) bar.value = y; $('#pyear').textContent = today ? 'Today' : y; bar.setAttribute('aria-valuetext', today ? 'Today' : `${y}, ${num(n)} buildings`);
-  $('#pcount').textContent = today ? `${num(B.list.length)} buildings` : `${num(n)} of today’s ${num(B.list.length)} buildings`;
+  $('#pcount').textContent = today ? `${num(B.list.length)} buildings` : `${num(n)} of today’s ${num(B.list.length)} buildings${lost?.count(y) ? `, and ${num(lost.count(y))} now gone` : ''}`;
   const told = today ? `Everything is back, with today’s traffic. ${num(none)} buildings show only here, because no record says when they were built.` : TOLD.findLast(t => t[0] <= y)[1]; if ($('#ptold').textContent !== told) $('#ptold').textContent = told;
   document.querySelectorAll('[data-year]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.year === y || b.dataset.year === 'now' && today));
 }
@@ -149,10 +157,22 @@ bar.min = FIRST; bar.max = NOW; bar.oninput = () => { play(0); set(+bar.value, t
 playb.onclick = () => { if (playing) { play(0); return set(Math.floor(at)); } if (at >= NOW) set(FIRST, true); play(calm ? 4 : 8); };
 document.querySelectorAll('[data-year]').forEach(b => b.onclick = () => { play(0); set(b.dataset.year === 'now' ? NOW : +b.dataset.year); });
 $('#pfrank').onclick = () => { play(0); set(1964, true); goTo(FRANKLIN); play(1.1, 1976); };
+$('#pfire').onclick = () => { play(0); set(1864, true); goTo(FIRE); play(.6, 1867); };
+$('#pstation').onclick = () => { play(0); set(1950); goTo(DEPOT); };
 addEventListener('hashchange', () => { const y = read(location.hash); if (y !== null && y !== Math.floor(at)) open(y); else if (y === null && location.hash) hooks.leavePast(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !S.sel && !$('#about').open) { e.stopPropagation(); hooks.leavePast(); $('#pastb').focus(); } }, true);
 
 // ---------------------------------------------------------------- clicking something in a past year
+hooks.lostHit = (x, y, z) => { const b = lost?.at(x, z, S.past, y); return b ? { kind: 'lost', i: b.i } : null; };
+hooks.lost = i => lost.list[i];
+const WALLS = ['wood', 'brick', 'concrete block', 'metal'], cap = s => s[0].toUpperCase() + s.slice(1), few = n => n % 1 ? `${n - .5} and a half` : `${n}`;
+function lostCard(b) {                           // [name, line under it, facts, note]
+  const p = (t, k) => `<p>${esc(t)} ${tag(k)}</p>`, [from, to] = b.span;
+  if (b.use === 'station') return ['Union Station', 'Railroad station, by Bradlee, Winslow & Wetherell', p('Opened June 25, 1888', 'p') + p('Taken down August 31, 1961', 'p') + p('Clock tower about 138 feet', 'p'), 'The outline is from a 1954 fire insurance map. The tower’s height is from a railroad history. Another source says 188 feet, but a 1909 photo fits 138. Other heights and the details are our estimate, judged from that photo.'];
+  if (b.map === 1857) return [b.name || (b.use === 'block' ? 'Business block' : b.use === 'building' ? 'Building' : 'Church or public building'), 'Lost in the Great Fire', p('On a map from 1857', 'p') + p('Burned July 4, 1866', 'o'), 'It is inside the burned area drawn on an 1866 map. Its spot can be off by 10 to 30 meters. The map gives no heights, walls or build years, so its looks are a guess.'];
+  const n = [...new Set(b.floors.filter(Boolean))].sort((a, c) => c - a)[0], what = `${n ? `${few(n)} ${n === 1 ? 'floor' : 'floors'}, ` : ''}${WALLS[b.made]} walls`;
+  return [b.name || cap(b.use), b.name ? cap(b.use) : '', p(cap(what), 'p') + p('Standing in 1954', 'p') + (b.how === 0 ? p(to === 1958 ? 'Cleared in 1958' : 'Cleared from 1967 for a wider road', to === 1958 ? 'p' : 'o') : b.how === 1 ? p(`Gone by ${to}, when something newer went up here`, 'o') : p(`Gone by about ${to}`, 'g')), `From a 1954 fire insurance map. We don’t know when it was built, so it is shown pale from ${from}. Height, windows and colors are our estimate.`];
+}
 hooks.oldAt = (x, z) => {
   const g = laid.findIndex(g => has(g.from, g.to, S.past) && near(g.P, x, z, g.w / 2 + 1)); if (g >= 0) return { kind: 'gone', g };
   if (inWater(waterYear(S.past), x, z)) return { kind: 'water' }; const p = parcels.findIndex(p => x >= p.box[0] && x <= p.box[2] && z >= p.box[1] && z <= p.box[3] && p.R.some(r => inRing(r, x, z))); return p >= 0 ? { kind: 'empty', p } : null;
@@ -165,11 +185,12 @@ const HOW = [   // [sentence, tag, note], by the code in history.json
 const SOURCED = { 1853: 'Finished in 1853', 1954: 'Opened in 1954', 1969: 'Rebuilt in the late 1960s', 1971: 'Opened in 1971', 1997: 'Opened in 1997', 2007: 'Open by 2007' };
 hooks.pastCard = s => {
   let name, sub = '', line, note = ''; const p = parcels[s.p], today = p && (p[13] || p[2]);
-  if (s.kind === 'lot') { const [y, how, w] = built(B.list[s.b].n), [t, k, n] = HOW[how](y, w); name = today || 'Building'; sub = p?.[13] ? p[2] : ''; line = `<p>${esc(t)} ${tag(k)}</p>`; note = n; if (p?.[13]) note += ' The name is today’s.'; }
+  if (s.kind === 'lost') [name, sub, line, note] = lostCard(lost.list[s.i]);
+  else if (s.kind === 'lot') { const [y, how, w] = built(B.list[s.b].n), [t, k, n] = HOW[how](y, w); name = today || 'Building'; sub = p?.[13] ? p[2] : ''; line = `<p>${esc(t)} ${tag(k)}</p>`; note = n; if (p?.[13]) note += ' The name is today’s.'; }
   else if (s.kind === 'street') { const y = H.streets[s.e]; name = net.edges[s.e].n; line = `<p>${SOURCED[y] || (y === 1889 ? 'On the oldest map, from 1889' : `First seen on the ${y === 1944 ? '1943-44' : y} map`)} ${tag(SOURCED[y] ? 'p' : 'o')}</p>`; if (!SOURCED[y]) note = `Compared with ${MAPS[y]}. It may be older. Small lanes were often left off.`; }
   else if (s.kind === 'gone') { const g = H.gone[s.g]; name = g.n || 'A street that is gone'; line = `<p>Gone by ${g.to} ${tag([1967, 1958, 1954, 1997, 1969].includes(g.to) ? 'p' : 'o')}</p>`; note = g.n ? 'Its line was traced from an old map, so it can be off by a house or so.' : 'Traced from an old map that doesn’t give its name.'; }
   else if (s.kind === 'water') { name = 'Water'; line = `<p>Filled in later ${tag('o')}</p>`; note = `Traced from ${MAPS[waterYear(S.past)]}. The edge can be off by 50 meters or more.`; }
-  else { name = today || 'Lot'; line = '<p>Nothing from this year still stands here</p>'; note = 'There may have been a building that is gone now. We don’t have those yet.'; }
+  else { name = today || 'Lot'; line = '<p>Nothing from this year still stands here</p>'; note = 'There may have been a building that is gone now. We have those only for old Franklin Street, Union Station and the 1866 fire.'; }
   $('#info').innerHTML = `<header><div><h2>${esc(name)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div><button class="x" id="close" aria-label="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></header><div class="facts">${line}${note ? `<small>${esc(note.trim())}</small>` : ''}</div>`;
   $('#close').onclick = () => select(null);
 };
