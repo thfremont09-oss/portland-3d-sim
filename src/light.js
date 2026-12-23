@@ -31,7 +31,7 @@ const VERT = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0
 const DEPTH = `uniform sampler2D tDepth;uniform mat4 pInv;uniform vec2 clip;
 float raw(vec2 u){return texture2D(tDepth,u).r;}
 float lin(float z){return clip.x*clip.y/(clip.y-z*(clip.y-clip.x));}
-vec3 viewAt(vec2 u){float z=raw(u);vec4 p=pInv*vec4(u*2.-1.,z*2.-1.,1.);return p.xyz/p.w;}`;
+vec3 viewAt(vec2 u){vec2 full=vec2(textureSize(tDepth,0));u=(floor(u*full+.25)+.5)/full;float z=raw(u);vec4 p=pInv*vec4(u*2.-1.,z*2.-1.,1.);return p.xyz/p.w;}`;
 const AO = `varying vec2 vUv;uniform vec2 px;uniform float radius,scale;${DEPTH}
 void main(){
   float z=raw(vUv); if(z>=1.){gl_FragColor=vec4(1.);return;}

@@ -92,6 +92,7 @@ export class Cars {
     const kind = TRUCKS && Math.random() < TRUCKS ? 'truck' : 'car';
     if (this.sim.place(id, r, k, any ? Math.random() * e.length : 0, e.speed * .5, undefined, .85 + Math.random() * .3, kind)) this.info.set(id, { color: kind === 'truck' ? Cars.truckPaint() : Cars.paint(), kind });
   }
+  cast(on) { for (const m of [...this.tiers.flat(), this.buses, this.trucks]) m.castShadow = on; }   // off when shadows stand still, or a car leaves its shadow behind
   drop(id) { this.sim.remove(id); this.info.delete(id); }
   join(a, s, color) {
     const e = this.sim.net.edges.get(a); if (!e) return false;

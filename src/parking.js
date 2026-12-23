@@ -7,7 +7,7 @@ import { send } from './sight.js';
 import { bodyGeo, farGeo, vehicleMaterial, CLOSE } from './vehicles.js';
 import { Cars } from './cars.js';
 import { inRing } from './city.js';
-import { streets, S, hooks, ready, load, $, esc, num, small, row, ramp, net, B, cars, scene, cam, paintRoads, buildingAt } from './main.js';
+import { streets, S, hooks, ready, load, $, esc, num, small, row, ramp, net, B, cars, scene, cam, paintRoads, buildingAt, trunk } from './main.js';
 
 export { load };
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -44,6 +44,7 @@ for (const [e, side, type, area, limit, at] of data) {
       turn: Math.atan2(-uz, ux) + (forward ? 0 : Math.PI), nx: uz * side, nz: -ux * side, fx: forward ? ux : -ux, fz: forward ? uz : -uz,
     };
     if (buildingAt(spot.x, spot.z).some(i => inRing(B.list[i].ring, spot.x, spot.z))) continue;   // the survey and the building outlines disagree here
+    if (trunk(spot.x, spot.z, ux, uz)) continue;
     spots.push(spot); group.spots.push(spot);
   }
   if (!group.spots.length) continue;

@@ -87,6 +87,7 @@ export class Walkers {
     this.tiers = [[closeUp(), CLOSE], [figure(false), 1500], [figure(true), 3000], [speck(), MAX]].map(([g, max], i) => { g.setAttribute('look', each(max, 4)); g.setAttribute('gait', each(max, 2)); const o = new THREE.InstancedMesh(g, skin, max); o.customDepthMaterial = shade; o.frustumCulled = false; o.castShadow = true; o.receiveShadow = !i; o.setColorAt(0, SHIRTS[0]); o.count = 0; scene.add(o); return o; });
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.size = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
   }
+  cast(on) { for (const o of this.tiers) o.castShadow = on; }
   async plan(net, cars) {
     const [population, places, venues] = await Promise.all(['population', 'places', 'venues'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
     this.w = walkNet(net.nodes.map(([x, z]) => [x / 10, z / 10]), net.edges, [...(cars.plans?.keys() ?? [])]); this.clear(net);
