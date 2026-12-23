@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "portland-twin",
+  "name": "digitalportland",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public" },
   "workers_dev": true,
