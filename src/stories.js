@@ -18,20 +18,20 @@ export const STORIES = [
     { title: 'Two one-way streets', view: STREET, mode: 'traffic', hour: 17, text: () => `State and High each run one way through the peninsula. Their busiest blocks carry about <b>${daily('State St')}</b> and <b>${daily('High St')}</b> cars a day, from state counts and estimates.` },
     { title: 'From the sidewalk', spot: STATE, hour: 17, text: () => 'This is State Street at 5 PM. Every lane goes the same way. Drag to look around.' },
     { title: 'Now make them two-way', ...twoWay(), view: STREET, mode: 'traffic', hour: 17, text: () => `The city endorsed this in October 2024. ${says(0, 2)} Pink streets get busier and teal streets get quieter.` },
-    { title: 'Your turn', ...twoWay(), view: CITY, mode: 'traffic', hour: 17, text: () => 'This is an estimate, not a forecast. It assumes people make the same trips and pick the quickest way. After this story, click any street to change it yourself.' },
+    { title: 'Your turn', ...twoWay(), view: CITY, mode: 'traffic', hour: 17, text: () => 'This is an estimate, not a forecast. It assumes people make the same trips and pick the quickest way. To change a street yourself, open Planning and click it.' },
   ] },
   { id: 'game', name: 'Hearts of Pine game night', about: 'Today’s stadium and the proposed one', steps: [
     { title: 'A normal summer evening', view: CITY, mode: 'traffic', hour: 18.4, season: 'summer', weekend: true, text: () => 'Saturday, about half past six. No game tonight. Green streets are flowing freely.' },
     { title: 'Fans arrive', game: 'fitz', view: [[-900, 0, 100], small ? 2100 : 1500, .82, -.35], mode: 'traffic', hour: 18.4, season: 'summer', weekend: true, text: () => `A 7 PM game at Fitzpatrick Stadium. ${says(0, 1)} ${says(-1)}` },
     { title: 'What if it moved?', game: 'cass', view: [[-1100, 0, 1500], small ? 2300 : 1700, .8, -.35], mode: 'traffic', hour: 18.4, season: 'summer', weekend: true, text: () => `The same night at the stadium proposed for Cassidy Point. ${says(0, 1)} ${says(-1)}` },
-    { title: 'Everyone leaves at once', game: 'cass', view: [[-1100, 0, 1500], small ? 2300 : 1700, .8, -.35], mode: 'traffic', hour: 21.3, season: 'summer', weekend: true, text: () => `${says(0, 1)} How many fans drive is a guess. After this story, you can change it under “Try a change”.` },
+    { title: 'Everyone leaves at once', game: 'cass', view: [[-1100, 0, 1500], small ? 2300 : 1700, .8, -.35], mode: 'traffic', hour: 21.3, season: 'summer', weekend: true, text: () => `${says(0, 1)} How many fans drive is a guess. You can change it in Planning, under Changes.` },
   ] },
   { id: 'homes', name: 'A parking lot becomes homes', about: 'A made-up building in Bayside', steps: [
     { title: 'A parking lot today', view: CORNER, hour: 14, text: () => `This lot on Chestnut Street is assessed at <b>${money(parcels[lot][8] + parcels[lot][9])}</b> (city records, April 2025).` },
     { title: 'Six floors of apartments', plan: 6, view: CORNER, hour: 14, text: b => `Say someone built this. It’s our example, not a real proposal. It would hold about <b>${num(b.homes)} homes</b> and add about <b>${num(Math.round(b.trips))} car trips</b> in the busiest hour. About ${Math.round(b.mix.walk * 100)}% of the people going to and from it would walk.` },
     { title: 'Where would they park?', plan: 6, view: CORNER, mode: 'parking', hour: 21, text: b => `At one car per home, a rough guess, <b>${num(Math.round(b.over))} cars</b> would look for street parking at night. Nearby streets would go from ${Math.round(b.curb.before / b.curb.all * 100)}% to <b>${Math.round((b.curb.before + b.curb.take) / b.curb.all * 100)}% full</b>.` },
     { title: 'What the city gets', plan: 6, view: CORNER, hour: 14, text: b => `Property tax here could go from about ${money(b.tax)} a year to somewhere between <b>${money(b.lo * build.MIL / 1000)}</b> and <b>${money(b.hi * build.MIL / 1000)}</b>. That range is a rough guess from similar buildings.` },
-    { title: 'How big would it feel?', plan: 6, stand: true, hour: 14, text: () => 'Here it is from the sidewalk. Drag to look up. After this story, click any lot to build your own.' },
+    { title: 'How big would it feel?', plan: 6, stand: true, hour: 14, text: () => 'Here it is from the sidewalk. Drag to look up. To build your own, open Planning and click any lot.' },
   ] },
   { id: 'exchange', name: 'A day on Exchange Street', about: 'One Old Port block, from the sidewalk', steps: [
     { title: 'Summer, noon', spot: EXCHANGE, hour: 12, season: 'summer', text: () => `Exchange Street runs downhill through the Old Port. ${small ? 'Drag to look around.' : 'Drag to look, and use the arrow keys to walk.'}` },
@@ -47,12 +47,12 @@ const weekend = w => { if (S.weekend !== w) { const el = $('#wk'); el.value = w 
 const address = () => `#t=${on.id}~${at + 1}`;
 
 export function menu() {
-  box.hidden = false; box.innerHTML = `<header><h2>Take a tour</h2><button class="x" aria-label="Close">${X}</button></header><div class="pre">${STORIES.map(s => `<button data-story="${s.id}"><strong>${esc(s.name)}</strong><span>${esc(s.about)}</span></button>`).join('')}</div>`;
-  box.querySelector('.x').onclick = () => { box.hidden = true; $('#tourb').focus(); }; box.querySelectorAll('[data-story]').forEach(b => { b.onclick = () => start(b.dataset.story, 0); }); box.querySelector('[data-story]').focus({ preventScroll: true });
+  box.hidden = false; box.innerHTML = `<header><h2>Take a tour</h2><button class="x" aria-label="Close">${X}</button></header><div class="pre">${STORIES.map(s => `<button data-story="${s.id}"><strong>${esc(s.name)}</strong><span>${esc(s.about)}</span></button>`).join('')}</div><button class="link" data-about>About the data</button>`;
+  box.querySelector('.x').onclick = () => hooks.close(); box.querySelectorAll('[data-story]').forEach(b => { b.onclick = () => start(b.dataset.story, 0); }); box.querySelector('[data-story]').focus({ preventScroll: true });
 }
 export function start(id, step = 0) {
   const s = STORIES.find(x => x.id === id); if (!s) return false;
-  if (!on) { const o = cam.position.clone().sub(ctl.target), r = o.length(); kept = { changes: new Map(S.changes), labels: S.labels.slice(), undo: (S.undo || []).slice(), built: build.keep(), shown: new Set(shown), game: peek.game, hour: S.hour, season: S.season, weekend: S.weekend, mode: S.mode, play: S.play, view: S.foot ? null : [ctl.target.toArray(), r, Math.acos(o.y / r), Math.atan2(o.x, o.z)] }; }
+  hooks.close(); hooks.tab('city'); if (!on) { const o = cam.position.clone().sub(ctl.target), r = o.length(); kept = { changes: new Map(S.changes), labels: S.labels.slice(), undo: (S.undo || []).slice(), built: build.keep(), shown: new Set(shown), game: peek.game, hour: S.hour, season: S.season, weekend: S.weekend, mode: S.mode, play: S.play, view: S.foot ? null : [ctl.target.toArray(), r, Math.acos(o.y / r), Math.atan2(o.x, o.z)] }; }
   if (S.foot) foot.leave(); on = s; S.story = true; if (S.play) $('#play').click(); document.body.classList.add('story'); select(null); return go(Math.max(0, Math.min(s.steps.length - 1, step)));
 }
 const above = ([t, d, pol, az]) => small ? [[t[0] + d * .2 * Math.sin(az), 0, t[2] + d * .2 * Math.cos(az)], d, pol, az] : [t, d, pol, az];
@@ -74,11 +74,10 @@ async function go(i) {
 }
 export async function leave() {
   if (!on) return; const k = kept; turn++; on = kept = null; box.hidden = true; document.body.classList.remove('story');
-  await stage({ ...k, changes: [...k.changes], hour: k.hour }); S.story = false; shown.clear(); k.shown.forEach(v => shown.add(v)); ghosts(); S.undo = k.undo; hooks.saveLink?.(); hooks.changed?.(); if (k.view) goTo(k.view); if (k.play) $('#play').click();
+  await stage({ ...k, changes: [...k.changes], hour: k.hour }); S.story = false; hooks.layout(); shown.clear(); k.shown.forEach(v => shown.add(v)); ghosts(); S.undo = k.undo; hooks.saveLink?.(); hooks.changed?.(); if (k.view) goTo(k.view); if (k.play) $('#play').click();
 }
 export const where = () => on && [on.id, at];
 export function read(hash) { const m = /[#&]t=([a-z]+)~(\d)(?:&|$)/.exec(hash); return m && STORIES.some(s => s.id === m[1]) ? [m[1], m[2] - 1] : null; }
 export function open() { const t = read(location.hash); if (t) start(...t); }
 addEventListener('hashchange', () => { if (read(location.hash)) open(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && (on || !box.hidden)) { e.stopPropagation(); on ? leave() : box.hidden = true; } }, true);
-$('#top').insertAdjacentHTML('beforeend', '<button class="link" id="tourb">Take a tour</button>'); $('#tourb').onclick = menu;
+addEventListener('keydown', e => { if (e.key === 'Escape' && on) { e.stopPropagation(); leave(); } }, true);

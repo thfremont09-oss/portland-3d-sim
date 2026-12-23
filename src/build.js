@@ -1,5 +1,6 @@
 // "Put a building here": shape a new building on a lot, then see what it does to traffic, parking and property value.
 // Plans live in the web address (#b=...), so a link carries them. Nothing is sent to a server.
+import { packView } from './layers.js';
 import * as THREE from 'three';
 import { inRing, blockOf } from './city.js';
 import { facade } from './facade.js';
@@ -127,7 +128,7 @@ GRIPS.forEach(g => {
 });
 function ground(e) { ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); plane.set(V.set(0, 1, 0), -(cur.top ?? T.h(cur.x, cur.z))); return ray.ray.intersectPlane(plane, hit) ? [hit.x, hit.z] : null; }
 export function gripFrame() {
-  const on = cur && S.sel?.kind === 'lot' && planOn(S.sel.p) === cur; layer.hidden = !on; if (!on) return;
+  const on = cur && S.sel?.kind === 'lot' && planOn(S.sel.p) === cur; layer.hidden = !on || S.tab !== 'plan'; if (layer.hidden) return;
   GRIPS.forEach((g, i) => { const [x, z] = spotOf(cur, g); V.set(x, cur.top + .3, z).project(cam); const el = layer.children[i], ok = V.z < 1 && Math.abs(V.x) < 1 && Math.abs(V.y) < 1; el.style.visibility = ok ? '' : 'hidden'; if (ok) el.style.transform = `translate(${((V.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - V.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-50%)`; });
 }
 
@@ -173,7 +174,7 @@ function numbers() {
 // ---------------------------------------------------------------- links
 
 const link = () => [plans.length && 'b=' + plans.map(b => encodeURIComponent(pack(b, tidyId(b.p)))).join('!'), shift && 's=' + shift].filter(Boolean).join('&');
-function save() { if (location.hash === '#shot' || S.story) return; history.replaceState(null, '', link() ? '#' + link() : location.pathname + location.search); }
+function save() { if (location.hash === '#shot' || S.story) return; const h = [link(), packView(S.tab, S.layers, !!link())].filter(Boolean).join('&'); history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); }
 hooks.planLink = link; hooks.saveLink = save; hooks.planAt = p => p >= 0 ? planOn(p) : null;
 export function read(hash) {
   const text = /[#&]b=([^&]*)/.exec(hash)?.[1]; if (!text) return []; const ids = new Map(parcels.map((_, i) => [tidyId(i), i])), out = [];

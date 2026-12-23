@@ -6,6 +6,11 @@ The city is the interface. Panels are quiet, solid and small; the model fills th
 
 Not based on UXKIN examples (that library wasn't connected).
 
+## Two tabs
+- **City** is for exploring. The model fills the screen, with one bar of five controls at the bottom. Nothing is colored by data. A click opens a small card.
+- **Planning** is for work. Tools are docked left, details docked right. One land layer and one street layer can be on together, each with its key. It is always drawn in daylight, so colors match the key.
+- Changes made in Planning stay in City, with a note that says so.
+
 ## Color
 | Token | Light | Dark | Role |
 |---|---|---|---|

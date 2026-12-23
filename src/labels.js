@@ -27,7 +27,7 @@ export function makeLabels(layer, net, parcels, list, T, hidden) {
     toggle() { state.on = !state.on; was = ''; return state.on; },
     update(cam, d, tilt, mode) {
       const p = cam.position, key = [state.on, mode, p.x.toFixed(1), p.y.toFixed(1), p.z.toFixed(1), d.toFixed(0), tilt.toFixed(3), innerWidth, innerHeight].join(); if (key === was) return; was = key; layer.hidden = !state.on; if (!state.on) return;
-      const taken = [...document.querySelectorAll('.panel:not([hidden]),.pin i')].map(e => e.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom]), names = new Map(); let n = 0, marks = 0;
+      const taken = [...document.querySelectorAll('.panel:not([hidden]),.pin i,#top')].map(e => e.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom]), names = new Map(); let n = 0, marks = 0;
       for (const l of all) {
         if (n >= 70) break; const [lo, hi] = SHOW[l.kind]; if (d < lo || d > hi || l.kind === 'mark' && (marks > 11 || mode !== 'model')) continue; const street = l.dx !== undefined; if (street && tilt > 1.27) continue;
         const c = put(l.x, l.y, l.z, cam); if (!c || c[0] < 20 || c[1] < 16 || c[0] > innerWidth - 20 || c[1] > innerHeight - 20) continue; if (p.distanceTo(v.set(l.x, l.y, l.z)) > Math.max(420, d * 2.1)) continue;
