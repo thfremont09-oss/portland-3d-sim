@@ -56,7 +56,7 @@ void main(){
     c*=mix(vec3(1.),mix(vec3(.2,.21,.235),vec3(1.),ao),mix(.6,.85,look));
     float x=max(0.,length(v)-range*1.02)/5600.,far=1.-exp(-x*x*1.8-x*.2*look),off=max(abs(w.x-frame.x)-frame.z,abs(w.z-frame.y)-frame.w);
     c=mix(c,skyAt(normalize(vec3(d.x,.004,d.z))),max(far,smoothstep(-160.,1500.,off)*.96));
-  }
+  } else { vec3 d=normalize((view*vec4(viewAt(vUv),0.)).xyz); if(d.y<0.)c=skyAt(normalize(vec3(d.x,.004,d.z))); }
   c+=(texture2D(b0,vUv).rgb*.5+texture2D(b1,vUv).rgb*.32+texture2D(b2,vUv).rgb*.18)*bloom;
   c=neutral(c*exposure); float l=dot(c,vec3(.2126,.7152,.0722));
   vec3 g=mix(vec3(l),c,1.08); g=mix(g,g*g*(3.-2.*g),.2*(1.-night*.6)); g*=mix(vec3(.985,1.,1.03),vec3(1.02,1.,.975),smoothstep(.05,.7,l)); vec2 q=vUv-.5; g*=1.-dot(q,q)*.22; c=mix(c,g,look);

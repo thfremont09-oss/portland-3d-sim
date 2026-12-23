@@ -28,7 +28,7 @@ $('#mine').onclick = () => { hooks.tab('plan'); toggle('plan'); $('#planb').focu
 // ---------------------------------------------------------------- map layers
 const some = (list, at) => at.map(i => list[i].color).join(), CONG = '#3f9e86,#d9b92f,#dd7a2e,#ab2038';
 const LAYERS = {
-  land: [['zoning', 'Zoning', 'What the rules let people build', some(PALETTES.zones, [0, 1, 4, 8])], ['heights', 'Height limits', 'How tall a building can be', some(BINS.map(b => ({ color: b[1] })), [0, 2, 4, BINS.length - 1])], ['use', 'Land use', 'What is there today', some(PALETTES.uses, [0, 1, 3, 4])], ['value', 'Assessed value', 'Dollars per square foot of land', '#f3e7c3,#e7c27d,#d08c4a,#9c4a3c']],
+  land: [['zoning', 'Zoning', 'What the rules let people build', some(PALETTES.zones, [0, 1, 4, 8])], ['heights', 'Height limits', 'How tall a building can be', some(BINS.map(b => ({ color: b[1] })), [0, 2, 4, BINS.length - 1])], ['use', 'Land use', 'What is there today', some(PALETTES.uses, [0, 1, 3, 4])], ['value', 'Value', 'Assessed dollars per square foot of land', '#f3e7c3,#e7c27d,#d08c4a,#9c4a3c']],
   street: [['traffic', 'Traffic', 'How full each street is', CONG], ['parking', 'Parking', 'How hard it is to find a space', CONG]],
 };
 const bands = c => c.split(',').map((x, i, a) => `${x} ${i / a.length * 100}% ${(i + 1) / a.length * 100}%`).join(',');

@@ -48,7 +48,7 @@ async function boot() {
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();
   cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); cars.ground = (x, z) => (R.lift(x, z) ?? T.h(x, z)) + .36; base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T, uni.night); walkers.solid = (x, z) => buildingAt(x, z).some(i => inRing(B.list[i].ring, x, z)); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
   labels = makeLabels($('#names'), net, parcels, B.list, T, covered);
-  ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; document.body.classList.add('ready'); requestAnimationFrame(loop); if (!calm && !test) swoop();
+  ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; document.body.classList.add('ready'); requestAnimationFrame(loop); if (!location.hash) { document.body.classList.add('menu'); goTo(MENU, true); } else if (!calm && !test) swoop();
 }
 function tiles({ geo, list }, side = 320) {      // one mesh per block of the city, so only the blocks in view are drawn
   const sets = new Map(), P = geo.attributes.position, I = geo.index;
@@ -72,7 +72,7 @@ function setupScene() {
 }
 const shift = { x: 0, y: 0 };
 function frameView(ease = 1) {
-  const w = innerWidth, h = innerHeight, on = drafting(), x = !on || w <= 760 ? 0 : S.sel ? w <= 980 ? 176 : 0 : -176, y = on && S.sel && w <= 760 ? h * .22 : 0;
+  const w = innerWidth, h = innerHeight, on = drafting(), x = S.menu && w > 760 ? w * -.1 : !on || w <= 760 ? 0 : S.sel ? w <= 980 ? 176 : 0 : -176, y = on && S.sel && w <= 760 ? h * .22 : 0;
   shift.x += (x - shift.x) * ease; shift.y += (y - shift.y) * ease; if (Math.abs(x - shift.x) + Math.abs(y - shift.y) < .5) Object.assign(shift, { x, y });
   shift.x || shift.y ? cam.setViewOffset(w, h, shift.x, shift.y, w, h) : cam.view?.enabled && cam.clearViewOffset();
 }
@@ -81,7 +81,7 @@ const snowy = (m, bare, grain, pave) => surface(m, uni, bare, grain, pave);
 
 // ---------------------------------------------------------------- time, season
 const SEASON = { winter: [15], spring: [110], summer: [196], fall: [288] };
-const drafting = () => S.tab === 'plan' && !S.foot && !S.story;
+const drafting = () => S.tab === 'plan' && !S.foot && !S.story && !S.menu;
 function setTime(h) {
   S.hour = (h + 24) % 24; const flat = drafting(), day = SEASON[flat ? 'summer' : S.season][0], lat = .7622, dec = -.4093 * Math.cos(2 * Math.PI * (day + 10) / 365), dst = day > 66 && day < 305 ? 1 : 0, ha = ((flat ? 14 : S.hour) - dst + .316 - 12) * Math.PI / 12;
   const alt = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha)), az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)), dir = new THREE.Vector3(-Math.sin(az) * Math.cos(alt), Math.sin(alt), Math.cos(az) * Math.cos(alt)), deg = alt * 57.3;
@@ -89,7 +89,7 @@ function setTime(h) {
   const up = THREE.MathUtils.smoothstep(deg, -1.5, 14);
   sun.color = deg < -3 ? new THREE.Color('#8fb0e0') : C('#fff4e2', '#ff9a55', gold); sun.intensity = deg < -3 ? .3 : 4.5 * up + .12; hemi.intensity = .16 + .3 * day01; hemi.color = C('#31456b', '#dbe8f0', day01); hemi.groundColor = C('#1a2130', '#a8a290', day01);
   setSky(deg, dir); glowing.update(deg, dir); scene.environmentIntensity = 1.45 + .3 * (1 - day01); haze.color = air.aHor.value.clone();
-  water.material.color = C('#081a24', '#1f5c68', day01); uni.night.value = 1 - THREE.MathUtils.smoothstep(deg, -5, 7); if (roadMat) { roadMat.emissive.set('#e6c8a4'); roadMat.emissiveIntensity = uni.night.value * (S.mode === 'traffic' ? 0 : .055); } corners?.night(uni.night.value); ren.toneMappingExposure = 1.1 + uni.night.value * .7; shadowDirty = dirty = true;
+  water.material.color = C('#081a24', '#1f5c68', day01); uni.night.value = 1 - THREE.MathUtils.smoothstep(deg, -5, 7); if (roadMat) { roadMat.emissive.set('#e6c8a4'); roadMat.emissiveIntensity = uni.night.value * (S.mode === 'traffic' ? 0 : .055); } corners?.night(uni.night.value); ren.toneMappingExposure = flat ? .84 : 1.1 + uni.night.value * .7; shadowDirty = dirty = true;
   cars?.setHour(S.hour, S.weekend ? 'saturday' : 'weekday');
   const lv = level(); if (cars && (Math.abs(lv - (S.lv ?? -1)) > .02)) { S.lv = lv; cars.setLevel(lv); if (S.mode === 'traffic') paintRoads(); } drawClock();
 }
@@ -99,7 +99,8 @@ function setSeason(s) { S.season = s; if (walkers) walkers.at = undefined; dress
 
 // ---------------------------------------------------------------- camera
 let fly = null; const PLACES = { home: [[60, 0, 260], 3350, .93, -.5], 'Old Port': [[620, 0, 190], 560, 1.0, -.9], Downtown: [[120, 0, 10], 720, 1.02, -.35], 'West End': [[-1020, 0, 690], 720, .95, .35], 'Munjoy Hill': [[1420, 0, -900], 820, .98, -.8], Bayside: [[250, 0, -560], 760, .95, 2.5], Waterfront: [[330, 0, 620], 640, 1.12, -.2] };
-function goTo([t, d, pol, az], fast) { const to = new THREE.Vector3(t[0], T.h(t[0], t[2]), t[2]), p = new THREE.Vector3().setFromSphericalCoords(d, pol, az).add(to); if (fast || calm || test) { ctl.target.copy(to); cam.position.copy(p); ctl.update(); dirty = shadowDirty = true; return; } fly = { t: 0, a: ctl.target.clone(), b: to, p: cam.position.clone(), q: p, dur: 1.5 }; }
+const MENU = small ? [[600, 0, 60], 1350, 1.4, .9] : [[560, 0, 110], 1020, 1.405, .9];
+function goTo([t, d, pol, az], fast) { const to = new THREE.Vector3(t[0], T.h(t[0], t[2]), t[2]), p = new THREE.Vector3().setFromSphericalCoords(d, pol, az).add(to); if (fast || calm || test) { fly = null; ctl.target.copy(to); cam.position.copy(p); ctl.update(); dirty = shadowDirty = true; return; } fly = { t: 0, a: ctl.target.clone(), b: to, p: cam.position.clone(), q: p, dur: 1.5 }; }
 const home = f => goTo(small ? [[60, 0, 200], 5200, .8, -.5] : PLACES.home, f);
 function swoop() { const [t, d, p, a] = small ? [[60, 0, 200], 5200, .8, -.5] : PLACES.home; goTo([t, d * 1.5, p * .72, a - .5], true); fly = null; goTo([t, d, p, a]); cam.position.setFromSphericalCoords(d * 1.5, p * .72, a - .5).add(ctl.target); fly = { t: 0, a: ctl.target.clone(), b: ctl.target.clone(), p: cam.position.clone(), q: new THREE.Vector3().setFromSphericalCoords(d, p, a).add(ctl.target), dur: 3 }; }
 
@@ -194,7 +195,7 @@ function ui() {
 
 // ---------------------------------------------------------------- frame
 let last = 0, shT = 0, slow = 0, tally = 0; function frame(dt) {
-  if (S.foot) fly = null; if (fly) { fly.t = Math.min(1, fly.t + dt / fly.dur); const e = 1 - (1 - fly.t) ** 4; ctl.target.lerpVectors(fly.a, fly.b, e); cam.position.lerpVectors(fly.p, fly.q, e); shadowDirty = true; if (fly.t >= 1) fly = null; }
+  if (S.foot) fly = null; if (S.menu && !fly && !calm) { const [, r, p, a] = MENU; cam.position.setFromSphericalCoords(r, p, a + Math.sin((S.sway = (S.sway || 0) + dt) * .06) * .16).add(ctl.target); dirty = true; } if (fly) { fly.t = Math.min(1, fly.t + dt / fly.dur); const e = 1 - (1 - fly.t) ** 4; ctl.target.lerpVectors(fly.a, fly.b, e); cam.position.lerpVectors(fly.p, fly.q, e); shadowDirty = true; if (fly.t >= 1) fly = null; }
   const walk = S.foot && hooks.foot(dt); if (!walk) ctl.update(); const d = walk || cam.position.distanceTo(ctl.target); cam.near = walk ? .35 : Math.max(2, d * .03); cam.far = d + 14000; frameView(walk || calm ? 1 : Math.min(1, dt * 7)); cam.updateProjectionMatrix(); haze.near = d + 2200; haze.far = d + 9500; sky.position.copy(cam.position); water.position.x = cam.position.x; water.position.z = cam.position.z;
   const gy = T.h(cam.position.x, cam.position.z) + 6; if (!walk && cam.position.y < gy) cam.position.y = gy;
   if (S.play) setTime(S.hour + dt * .4); if (S.live) { uni.time.value += dt; cars.step(dt); if (walkers) { walkers.season = S.season; walkers.step(dt, cars, S.weekend); if ((tally += dt) > .5) { tally = 0; drawClock(); } } } cars.draw(d); walkers?.draw(d, S.mode, cam.position); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200;
@@ -207,4 +208,4 @@ window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, fram
 const ready = boot().catch(e => { console.error(e); $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; });
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };
-export { PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh };
+export { calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh };

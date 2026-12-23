@@ -11,6 +11,7 @@ import * as stories from './stories.js';
 import * as sound from './sound.js';
 import * as sports from './sports.js';
 import * as views from './views.js';
+import * as menu from './menu.js';
 
 hooks.card = sel => {
   if (sel?.kind === 'lot' && sel.p >= 0) { planning.rulesCard(sel); planning.issueCard(sel); $('#info dl')?.insertAdjacentHTML('beforeend', lots.lotParking(sel.p)); build.card(sel); }
@@ -27,5 +28,5 @@ $('#info').addEventListener('change', e => { if (e.target.id === 'whole') $('#pa
 
 hooks.watch = sports.watch;
 hooks.walkers = () => window.twin.walkers;
-views.start(); parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open();
-Object.assign(window.twin, { views, build, foot, stories, sound, sports, lots, parking, planning, games: games.peek });
+views.start(); parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open(); menu.open();
+Object.assign(window.twin, { menu, views, build, foot, stories, sound, sports, lots, parking, planning, games: games.peek });

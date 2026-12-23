@@ -16,6 +16,7 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 
 - `src/index.js`: entry point. Connects the files below through `hooks`, which `main.js` calls when they exist.
 - `src/main.js`: page, camera, lot and street cards, picking, time and season
+- `src/menu.js`: the opening menu and the Menu button. `S.menu` is true while it is open.
 - `src/views.js`: the City and Planning tabs, the map layer buttons, pop-ups, the walking figure and the small City card. `src/layers.js` has the layer rules and the `#p=` part of links, tested by `test/layers.test.mjs`. `S.tab` is `city` or `plan`. `S.land` and `S.street` are the layers on the map, and `S.mode` is the street layer, else the land layer, else `model`.
 - `src/games.js`: the Changes panel in Planning, Hearts of Pine game days, and the plain-words summary of what a change does
 - `src/parking.js`: street parking. Parked cars join and leave the moving traffic.
