@@ -15,7 +15,7 @@ Not based on UXKIN examples (that library wasn't connected).
 - **City** is for exploring. The model fills the screen, with one bar of six controls at the bottom. Nothing is colored by data. A click opens a small card. Controls are always dark, so the city stays the bright thing on screen.
 - **Planning** is for work. Tools are docked left, details docked right. One land layer and one street layer can be on together, each with its key. It is always drawn in daylight, so colors match the key.
 - Changes made in Planning stay in City, with a note that says so.
-- **History**, opened from the City bar, swaps the bar and the tabs for one panel: the year, a slider over a small chart of when today's buildings went up, jumps to the mapped years, and one line that says what the streets and shore are based on. Buildings with a shaky year are paler. Old streets are one neutral color, because we don't know their paving.
+- **History**, opened from the City bar, swaps the bar and the tabs for one panel: the year, a slider over a small chart of when today's buildings went up, jumps to the mapped years, and one line that says what the streets and shore are based on. Buildings with a shaky year are paler. Lost buildings wear the same skin as today's and sink in the year they went. Three links fly to the best places to watch: the 1866 fire, Union Station and old Franklin Street. Old streets are one neutral color, because we don't know their paving.
 
 ## Color
 | Token | Light | Dark | Role |

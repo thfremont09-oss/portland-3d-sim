@@ -152,14 +152,14 @@ function measured(m, [, , , ox, oz, pieces], y0, mid, col, roofCol, slate, face)
   return high;
 }
 // ---------- the skin: which walls face a street, trim along the roof edge, front steps, awnings and chimneys
-function streetFinder(net) {                     // nearest point on a street, within about 40 m
+export function streetFinder(net) {                     // nearest point on a street, within about 40 m
   const C = 20, grid = new Map(), key = (i, j) => i * 4096 + j;
   net.edges.forEach(e => { if (e.cls === 'Interstate' || /Ramp|Bridge/.test(e.n)) return; const P = pts(e.p); for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5)); for (let t = 0; t <= n; t++) { const q = [a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n], c = key(Math.floor(q[0] / C) + 2048, Math.floor(q[1] / C) + 2048); (grid.get(c) || grid.set(c, []).get(c)).push(q); } } });
   return (x, z, nx, nz) => { let best = 42; const i = Math.floor(x / C) + 2048, j = Math.floor(z / C) + 2048; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (const q of grid.get(key(i + a, j + b)) || []) { const dx = q[0] - x, dz = q[1] - z, d = Math.hypot(dx, dz); if (d < best && (dx * nx + dz * nz) > d * .82) best = d; } return best < 42 ? best : 0; };
 }
-const outward = R => { let s = 0; R.forEach((a, i) => { const q = R[(i + 1) % R.length]; s += a[0] * q[1] - q[0] * a[1]; }); return s > 0 ? 1 : -1; };
+export const outward = R => { let s = 0; R.forEach((a, i) => { const q = R[(i + 1) % R.length]; s += a[0] * q[1] - q[0] * a[1]; }); return s > 0 ? 1 : -1; };
 const footprint = ([, , , ox, oz, pieces]) => pieces.filter(p => p[0] === null).map(([, [r]]) => { const o = []; for (let i = 0; i < r.length; i += 4) o.push([ox / 10 + r[i] / 100, oz / 10 + r[i + 1] / 100, r[i + 3], r[i + 2] / 100]); return o; });
-function frontWall(shape, faces) {               // the ground-floor wall that most looks like the front: long, and close to a street
+export function frontWall(shape, faces) {               // the ground-floor wall that most looks like the front: long, and close to a street
   let best = null, top = 0; for (const R of Array.isArray(shape[0]?.[0]) ? shape : [shape]) { const s = outward(R); R.forEach((a, i) => { if (a[2] === 0) return; const q = R[(i + 1) % R.length], dx = q[0] - a[0], dz = q[1] - a[1], L = Math.hypot(dx, dz); if (L < 2.4) return; const nx = dz / L * s, nz = -dx / L * s, x = (a[0] + q[0]) / 2, z = (a[1] + q[1]) / 2, d = faces(x, z, nx, nz); if (!d) return; const v = Math.min(L, 14) / (d + 6); if (v > top) { top = v; best = { x, z, nx, nz, L, high: a[3] === undefined ? 99 : Math.min(a[3], q[3]) }; } }); }
   return best;
 }
@@ -167,12 +167,12 @@ function eaves([, , , , , pieces]) {              // height where most of the ou
   const L = []; for (const [floor, [r]] of pieces) { if (floor !== null) continue; for (let i = 0; i < r.length; i += 4) { if (!r[i + 3]) continue; const j = (i + 4) % r.length, l = Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]) / 100; if (l > .8) L.push([Math.min(r[i + 2], r[j + 2]) / 100, l]); } }
   L.sort((a, b) => a[0] - b[0]); let all = 0, run = 0; for (const e of L) all += e[1]; for (const e of L) if ((run += e[1]) >= all * .55) return Math.max(2.4, e[0]); return 3;
 }
-function wallCode(face, a, q, nx, nz) {
+export function wallCode(face, a, q, nx, nz) {
   const f = face.front, x = (a[0] + q[0]) / 2, z = (a[1] + q[1]) / 2, same = f && Math.hypot(x - f.x, z - f.z) < .3;
   return code(face.k, same ? 2 : f && nx * f.nx + nz * f.nz > .9 || face.k.kind === KIND.shops && face.faces(x, z, nx, nz) ? 1 : 0, face.r);
 }
 export function quad(m, P, n, c, w) { const i = P.map(p => m.v(p[0], p[1], p[2], n[0], n[1], n[2], c, w)); m.tri(i[0], i[1], i[2]); m.tri(i[0], i[2], i[3]); }
-function edgeTrim(m, face, a, q, ya, yq, nx, nz, L, roofCol) {   // cornice or eaves: a board that sticks out along the top of a wall
+export function edgeTrim(m, face, a, q, ya, yq, nx, nz, L, roofCol) {   // cornice or eaves: a board that sticks out along the top of a wall
   if (L < 1.4) return; const o = face.eave, d = face.drop, ux = (q[0] - a[0]) / L, uz = (q[1] - a[1]) / L, level = Math.abs(yq - ya) / L < .08, ea = level || ya < yq ? o * .92 : 0, eq = level || yq < ya ? o * .92 : 0, tilt = (yq - ya) / L;
   const A = [a[0] - ux * ea, a[1] - uz * ea], Q = [q[0] + ux * eq, q[1] + uz * eq], ha = ya + .05 - tilt * ea, hq = yq + .05 + tilt * eq, X = nx * o, Z = nz * o;
   quad(m, [[A[0] + X, ha - d, A[1] + Z], [A[0] + X, ha, A[1] + Z], [Q[0] + X, hq, Q[1] + Z], [Q[0] + X, hq - d, Q[1] + Z]], [nx, 0, nz], face.k.trim, FLUE);
