@@ -1,5 +1,5 @@
 // Entry point. main.js draws the city; the others add to it through `hooks`.
-import { S, hooks, sec, $, cam, scene, uni, drafting } from './main.js';
+import { S, hooks, sec, $, cam, scene, uni, drafting, begin } from './main.js';
 import * as parking from './parking.js';
 import * as planning from './planning.js';
 import * as games from './games.js';
@@ -32,5 +32,5 @@ $('#info').addEventListener('change', e => { if (e.target.id === 'whole') $('#pa
 
 hooks.watch = sports.watch;
 hooks.walkers = () => window.twin.walkers;
-views.start(); parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open(); history.open(); menu.open();
+views.start(); parking.settle(); planning.merge(); games.panel(); build.open(); foot.open(); stories.open(); history.open(); menu.open(); begin();
 Object.assign(window.twin, { menu, views, history, build, foot, stories, sound, sports, lots, parking, planning, games: games.peek });

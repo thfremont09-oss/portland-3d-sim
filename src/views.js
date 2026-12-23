@@ -1,7 +1,7 @@
 import { S, hooks, $, esc, num, PLACES, HM, tag, T, net, B, parcels, cam, ctl, goTo, select, inspect, show, dress, setTime, edgeAt, drafting } from './main.js';
 import * as THREE from 'three';
 import { flip, layersOf, packView, readView } from './layers.js';
-import { enter, lookAt, spotFor } from './foot.js';
+import { enter, face, lookAt, spotFor } from './foot.js';
 import { menu } from './stories.js';
 import { BINS, ghosts, toggle } from './planning.js';
 import { PALETTES } from './rules.js';
@@ -61,7 +61,7 @@ $('#luckyb').onclick = () => { close(true); const b = named[Math.floor(Math.rand
 
 // ---------------------------------------------------------------- walk: click, or drag the figure onto a street
 let quiet; function say(t) { const el = $('#say'); el.textContent = t; el.hidden = false; clearTimeout(quiet); quiet = setTimeout(() => { el.hidden = true; }, 3500); }
-const drop = p => { close(); const s = p && spotFor(p[0], p[1], 0, 0); if (!s) return say('No sidewalk there. Try closer to a street.'); const a = ctl.getAzimuthalAngle(); if (Math.cos(s.yaw - a) < 0) s.yaw += Math.PI; enter(s); };
+const drop = p => { close(); const s = p && spotFor(p[0], p[1], 0, 0); if (!s) return say('No sidewalk there. Try closer to a street.'); const a = ctl.getAzimuthalAngle(); enter(face(s, Math.cos(s.yaw - a) < 0 ? s.yaw + Math.PI : s.yaw)); };
 const ray = new THREE.Raycaster();
 function ground(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); const { origin: o, direction: d } = ray.ray; if (d.y > -.01) return null;
