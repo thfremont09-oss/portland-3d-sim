@@ -20,8 +20,9 @@ test('the Franklin Arterial and I-295 are not there before they were built', () 
 });
 test('lost buildings have sensible years, heights and outlines', () => {
   const L = read('lost'); assert.equal(L.count, city.buildings.length); assert.ok(L.buildings.length > 1000);
-  for (const [name, use, map, from, to, sure, until, how, made, parts] of L.buildings) {
+  for (const [name, use, map, from, to, sure, until, how, made, parts, seen, missing] of L.buildings) {
     assert.ok(use && (map === 1857 || map === 1954) && from < to && sure <= map && until <= to && until >= map, `${name}: ${from} to ${to}`); assert.ok(how >= 0 && how <= 2 && made >= 0 && made <= 3 && parts.length);
+    if (map === 1954) { assert.ok([0, 1886, 1896, 1909].includes(seen) && [0, 1886, 1896, 1909].includes(missing) && (!seen || missing < seen)); assert.equal(sure, seen || 1954, 'proven from the first map that shows it'); assert.ok(from > missing, `${name}: shown in ${from}, but the ${missing} map doesn't have it`); }
     if (map === 1857) assert.equal(to, 1866, 'everything from the 1857 map is inside the burned area');
     for (const [floors, eave, ridge, ...p] of parts) { assert.ok(floors <= 6 && eave >= 20 && eave < 300 && (!ridge || ridge > eave)); assert.ok(p.length >= 6 && p.length % 2 === 0); if (ridge) assert.equal(p.length, 8, 'a pitched roof needs four corners'); }
   }

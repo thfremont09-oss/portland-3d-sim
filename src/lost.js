@@ -31,9 +31,9 @@ export async function makeLost(net, history, T, uni, count) {
     at: (x, z, y, high = -1e9) => (cells.get(Math.floor(x / C) * 10000 + Math.floor(z / C)) || []).find(b => b.span[0] <= y && y < b.span[1] && b.rings.some((R, i) => high < b.tops[i] && inRing(R, x, z))) };
 }
 
-function ordinary(m, [name, use, map, from, to, sure, until, how, made, parts], seed, T, faces, keep) {
+function ordinary(m, [name, use, map, from, to, sure, until, how, made, parts, seen, missing], seed, T, faces, keep) {
   const start = m.count, tri0 = m.i.length, rings = parts.map(p => { const R = []; for (let i = 3; i < p.length; i += 2) R.push([p[i] / 10, p[i + 1] / 10]); return outward(R) > 0 ? R : R.slice().reverse(); }), all = rings.flat(), hs = all.map(p => T.h(...p)), base = hs.reduce((a, b) => a + b, 0) / hs.length, y0 = Math.min(...hs) - .8, r = hash(seed + 1), tops = [];
-  const high = Math.max(...parts.map(p => p[1])) / 10, church = /^church/.test(use), what = kindOf(use, high > 9), car = /garage|filling|freight/.test(use), k = look({ use: what, year: map === 1857 ? 1850 : car ? 1930 : 1885, h: high, core: false, old: '', name: '', tilted: parts.some(p => p[2]), made: church ? r < .5 ? MAT.brick : MAT.clapboard : MADE[made], r1: r, r2: hash(seed * 3.7 + 9), r3: hash(seed * 1.9 + 4) }), front = frontWall(rings, faces);
+  const high = Math.max(...parts.map(p => p[1])) / 10, church = /^church/.test(use), what = kindOf(use, high > 9), car = /garage|filling|freight/.test(use), k = look({ use: what, year: map === 1857 ? 1850 : car && !seen ? 1930 : seen ? seen - 8 : 1920, h: high, core: false, old: '', name: '', tilted: parts.some(p => p[2]), made: church ? r < .5 ? MAT.brick : MAT.clapboard : MADE[made], r1: r, r2: hash(seed * 3.7 + 9), r3: hash(seed * 1.9 + 4) }), front = frontWall(rings, faces);
   parts.forEach(([floors, eave, ridge], n) => {
     const R = rings[n], mid = base, top = mid + eave / 10, peak = mid + ridge / 10, fh = floorHeight(k, eave / 10, Math.floor(floors)), f = { k, r, fh, front, faces, eave: k.wood ? .25 : .35, drop: .3 }, gable = ridge > eave; tops.push(Math.max(top, peak));
     const L = R.map((a, i) => Math.hypot(R[(i + 1) % R.length][0] - a[0], R[(i + 1) % R.length][1] - a[1])), long = gable && L[0] < L[1] ? 1 : 0, dir = [(R[(long + 1) % R.length][0] - R[long][0]) / L[long], (R[(long + 1) % R.length][1] - R[long][1]) / L[long]];
@@ -46,7 +46,7 @@ function ordinary(m, [name, use, map, from, to, sure, until, how, made, parts], 
       face(m, [[a[0] - e[0] + out[0] * .3, y + up, a[1] - e[1] + out[1] * .3], [b[0] + e[0] + out[0] * .3, y + up, b[1] + e[1] + out[1] * .3], [(b[0] + c[0]) / 2 + e[0], peak + up, (b[1] + c[1]) / 2 + e[1]], [(a[0] + d[0]) / 2 - e[0], peak + up, (a[1] + d[1]) / 2 - e[1]]], k.slope, SLATE, [0, 1, 0]);
     } else { const V = R.map(p => new THREE.Vector2(...p)); for (const t of THREE.ShapeUtils.triangulateShape(V, [])) face(m, t.map(i => [R[i][0], top, R[i][1]]), k.flat, FLAT, [0, 1, 0]); }
   });
-  keep(m, { name, use, map, made: map === 1954 ? made : -1, floors: parts.map(p => p[0]), feet: parts.length && !parts[0][0], how, span: [from, to, sure, until], rings, tops, base }, start, tri0);
+  keep(m, { name, use, map, seen, missing, made: map === 1954 ? made : -1, floors: parts.map(p => p[0]), feet: parts.length && !parts[0][0], how, span: [from, to, sure, until], rings, tops, base }, start, tri0);
 }
 
 // Union Station, 1888 to 1961. The ground plan is the 1954 Sanborn map's, sheet 65. Heights: eaves as printed there (18 ft), the tower

@@ -16,10 +16,11 @@ const TOLD = [       // what the line under the slider says from each year on. S
   [1853, 'Commercial Street is finished, on filled harbor. The other streets and the shore are from an 1889 map.'],
   [1857, 'An 1857 map shows the blocks that burned nine years later. Heights and looks there are guesses. Streets and shore are from an 1889 map.'],
   [1866, 'The Great Fire of July 4 destroys 1,500 to 1,800 buildings. About 600 of them could be traced, so they are gone from here on. Streets and shore are from an 1889 map.'],
-  [1867, 'The years after the Great Fire. Streets and shore are from an 1889 map.'],
+  [1867, 'The years after the Great Fire. Pale buildings along Franklin Street are on maps from 1886 or 1896, but may be newer than this. Streets and shore are from 1889.'],
+  [1886, 'An 1886 fire insurance map shows the buildings along Franklin Street that lasted until 1954. Streets and shore are from an 1889 map.'],
   [1889, 'Streets and shore are from a map surveyed in 1889. Back Cove still reaches into Bayside and Deering Oaks.'],
-  [1900, 'Streets and shore are from an 1889 map. Pale buildings along Franklin Street are on a 1954 map, but may be newer or older than this.'],
-  [1914, 'Streets and shore are from a map surveyed in 1914. Part of Back Cove has been filled in. Pale buildings along Franklin Street are known only from a 1954 map.'],
+  [1896, 'Fire insurance maps from 1886, 1896 and 1909 date the lost buildings along Franklin Street. Streets and shore are from an 1889 map.'],
+  [1914, 'Streets and shore are from a map surveyed in 1914. Part of Back Cove has been filled in. Pale buildings along Franklin Street went up between a 1909 map and a 1954 one.'],
   [1944, 'Streets and shore are from a map surveyed in 1943 and 1944. More of the cove is filled in.'],
   [1954, 'A 1954 fire insurance map shows the buildings along old Franklin Street, with their use, floors and walls.'],
   [1956, 'Streets are from a map made from 1956 air photos.'],
@@ -167,11 +168,12 @@ hooks.lostHit = (x, y, z) => { const b = lost?.at(x, z, S.past, y); return b ? {
 hooks.lost = i => lost.list[i];
 const WALLS = ['wood', 'brick', 'concrete block', 'metal'], cap = s => s[0].toUpperCase() + s.slice(1), few = n => n % 1 ? `${n - .5} and a half` : `${n}`;
 function lostCard(b) {                           // [name, line under it, facts, note]
-  const p = (t, k) => `<p>${esc(t)} ${tag(k)}</p>`, [from, to] = b.span;
+  const p = (t, k) => `<p>${esc(t)} ${tag(k)}</p>`, to = b.span[1];
   if (b.use === 'station') return ['Union Station', 'Railroad station, by Bradlee, Winslow & Wetherell', p('Opened June 25, 1888', 'p') + p('Taken down August 31, 1961', 'p') + p('Clock tower about 138 feet', 'p'), 'The outline is from a 1954 fire insurance map. The tower’s height is from a railroad history. Another source says 188 feet, but a 1909 photo fits 138. Other heights and the details are our estimate, judged from that photo.'];
   if (b.map === 1857) return [b.name || (b.use === 'block' ? 'Business block' : b.use === 'building' ? 'Building' : 'Church or public building'), 'Lost in the Great Fire', p('On a map from 1857', 'p') + p('Burned July 4, 1866', 'o'), 'It is inside the burned area drawn on an 1866 map. Its spot can be off by 10 to 30 meters. The map gives no heights, walls or build years, so its looks are a guess.'];
   const n = [...new Set(b.floors.filter(Boolean))].sort((a, c) => c - a)[0], what = `${n ? `${few(n)} ${n === 1 ? 'floor' : 'floors'}, ` : ''}${WALLS[b.made]} walls`;
-  return [b.name || cap(b.use), b.name ? cap(b.use) : '', p(cap(what), 'p') + p('Standing in 1954', 'p') + (b.how === 0 ? p(to === 1958 ? 'Cleared in 1958' : 'Cleared from 1967 for a wider road', to === 1958 ? 'p' : 'o') : b.how === 1 ? p(`Gone by ${to}, when something newer went up here`, 'o') : p(`Gone by about ${to}`, 'g')), `From a 1954 fire insurance map. We don’t know when it was built, so it is shown pale from ${from}. Height, windows and colors are our estimate.`];
+  const age = b.seen && !b.missing ? `It was there by ${b.seen} and could be older. No earlier map we use shows this spot this clearly, so it is pale before that.` : `It was built, or rebuilt in this shape, between ${b.missing || 1909} and ${b.seen || 1954}, so it is pale until ${b.seen || 1954}.`;
+  return [b.name || cap(b.use), b.name ? cap(b.use) : '', p(cap(what), 'p') + p(b.seen ? `On a map from ${b.seen}${b.missing ? `, not on the ${b.missing} one` : ''}` : 'On a map from 1954, not on the 1909 one', 'p') + (b.how === 0 ? p(to === 1958 ? 'Cleared in 1958' : 'Cleared from 1967 for a wider road', to === 1958 ? 'p' : 'o') : b.how === 1 ? p(`Gone by ${to}, when something newer went up here`, 'o') : p(`Gone by about ${to}`, 'g')), `From fire insurance maps. The shape and use are from 1954. ${age} Height, windows and colors are our estimate.`];
 }
 hooks.oldAt = (x, z) => {
   const g = laid.findIndex(g => has(g.from, g.to, S.past) && near(g.P, x, z, g.w / 2 + 1)); if (g >= 0) return { kind: 'gone', g };
