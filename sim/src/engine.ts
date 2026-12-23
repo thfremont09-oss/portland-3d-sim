@@ -1,4 +1,4 @@
-import { allowedLanes, heading, laneOffset, lanePoint, Network, pointAt, wrapPi, type BridgeSpec, type Edge } from './network';
+import { allowedLanes, heading, laneOffset, lanePoint, Network, pointAt, wrapPi, type BridgeSpec, type Edge, type Turn } from './network';
 import { Router } from './router';
 import { lightFor, shouldStop, type Light } from './signal';
 
@@ -32,6 +32,7 @@ export interface Car {
   glide: number;
   room: number;
   signal: number;
+  redStop: number;
   kind: Kind;
   stops: RouteStop[];
   next: number;
@@ -74,6 +75,8 @@ const kindOf = (c: Car) => KINDS[c.kind];
 const lengthOf = (c: Car) => KINDS[c.kind].length;
 
 export const YIELD = { lookahead: 60, gapCross: 4, gapMerge: 3, commitDecel: 4, clearance: 1, zipperWait: 1, zipperSpeed: 5, foresee: 1.5 };
+
+export const RED = { line: 3, still: 0.3, forget: 10 };
 
 export const WALKERS = { patience: 12, clear: 1, react: 0.7, decel: 2, creep: 2, link: 16 };
 
@@ -477,7 +480,7 @@ export class Sim {
   private car(id: number, depart: number, route: Edge[], idx: number, lane: number, s: number, v: number, speedFactor: number, kind: Kind = 'car'): Car {
     const car: Car = {
       id, depart, route, idx, lane, s, v, a: 0, speedFactor,
-      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0, bx: 0, bz: 0, blend: 0, glide: 1, room: Infinity, signal: -1, kind, stops: NO_STOPS, next: 0, dwell: 0,
+      hold: false, yield: false, waitingFor: WAIT.none, stuck: 0, from: lane, change: 0, dist: 0, stopped: 0, bx: 0, bz: 0, blend: 0, glide: 1, room: Infinity, signal: -1, redStop: -1, kind, stops: NO_STOPS, next: 0, dwell: 0,
     };
     this.byId.set(id, car);
     this.count++;
@@ -635,7 +638,20 @@ export class Sim {
 
   private stopsFor(c: Car, edge: Edge): boolean {
     const dist = edge.length - c.s, decel = kindOf(c).comfortDecel;
-    return (!!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), dist, c.v, decel)) || (!!edge.gate && shouldStop(gateLight(edge.gate, this.time), dist, c.v, decel));
+    return (!!edge.signal && shouldStop(lightFor(edge.signal, edge.id, this.t), dist, c.v, decel) && !this.onRed(c, edge)) || (!!edge.gate && shouldStop(gateLight(edge.gate, this.time), dist, c.v, decel));
+  }
+
+  private turnOf(c: Car, edge: Edge): Turn | undefined {
+    const next = c.route[c.idx + 1];
+    return c.route[c.idx] === edge && next && !next.connector && allowedLanes(edge, next) & (1 << c.lane) ? this.net.connector(edge, c.lane, next).connector!.turn : undefined;
+  }
+
+  private onRed(c: Car, edge: Edge): boolean {
+    const dist = edge.length - c.s;
+    if (dist > RED.forget) c.redStop = -1;
+    if (!edge.signal?.rightOnRed || c.lane !== 0 || dist > RED.forget || lightFor(edge.signal, edge.id, this.t) !== 'red') return false;
+    if (dist < RED.line && c.v < RED.still) c.redStop = edge.id;
+    return c.redStop === edge.id && this.turnOf(c, edge) === 'right';
   }
 
   private raised(edge: Edge): boolean {
@@ -744,13 +760,13 @@ export class Sim {
           cands.push({
             c, conn, eta: dist / Math.max(c.v, 2),
             committed,
-            rank: from.priority * 2 + (conn.connector!.turn === 'left' ? 0 : 1),
+            rank: this.onRed(c, from) ? -1 : from.priority * 2 + (conn.connector!.turn === 'left' ? 0 : 1),
           });
         }
       }
       if (!cands.length) continue;
       for (const x of cands) {
-        if (x.c.stuck < YIELD.zipperWait) continue;
+        if (x.c.stuck < YIELD.zipperWait || x.rank < 0) continue;
         const rivals = cands.filter((y) => y !== x && this.net.foe(x.conn, y.conn));
         if (rivals.length && rivals.every((y) => this.net.foe(x.conn, y.conn)!.merge && (y.c.v < YIELD.zipperSpeed || !y.committed) && y.c.stuck < x.c.stuck)) x.rank = Infinity;
       }

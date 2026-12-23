@@ -4,10 +4,14 @@ import { buildGraph, assign } from '../../src/sim.js';
 import { goreLanes } from '../src/gore';
 import { CAR, FRAME_STRIDE, Sim, type Trip } from '../src/engine';
 import { Network, type Point } from '../src/network';
-import { RouteSampler, toSpec, type TwinNet } from '../src/twin';
+import { TIMING } from '../src/timing';
+import { RouteSampler, toSpec, turnVolumes, type TwinNet } from '../src/twin';
 
-const N = Number(process.argv[2] ?? 1600);
-let seed = 11;
+const arg = (name: string, fallback: number) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? Number(process.argv[i + 1]) : fallback; };
+const N = arg('cars', 1600);
+TIMING.rightOnRed = !process.argv.includes('--no-right-on-red');
+TIMING.halfCycles = !process.argv.includes('--one-cycle');
+let seed = arg('seed', 11);
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const raw = JSON.parse(readFileSync('../public/data/net.json', 'utf8'));
 goreLanes(raw, buildGraph(raw));
@@ -16,7 +20,7 @@ const bytes = Buffer.from(raw.od, 'base64'), zn = raw.zones.length, od = new Flo
 for (let i = 0; i < zn * zn; i++) od[i] = (bytes[i * 2]! | (bytes[i * 2 + 1]! << 8)) / 20;
 const g = buildGraph(raw); const res = await assign(g, raw.zones, od, { iters: 14 });
 const flags = new Uint8Array(raw.edges.length); for (let a = 0; a < g.m; a++) flags[g.edge[a]] |= g.dir[a] > 0 ? 1 : 2;
-const net = new Network(toSpec(g, raw as TwinNet, flags.map((b) => (b === 3 ? 1 : 0)), res.v));
+const net = new Network(toSpec(g, { ...raw, signals: JSON.parse(readFileSync('../public/data/streets.json', 'utf8')).lights } as TwinNet, flags.map((b) => (b === 3 ? 1 : 0)), res.v, turnVolumes(g, raw.zones, od, res)));
 const sim = new Sim(net);
 const sampler = new RouteSampler(g, raw.zones, od, res, net);
 let id = 1;

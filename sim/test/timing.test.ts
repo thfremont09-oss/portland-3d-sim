@@ -56,4 +56,14 @@ describe('coordination', () => {
     expect(a).toBeLessThan(b);
     expect(a / departs.length).toBeLessThanOrEqual(1.1);
   });
+
+  it('runs a quiet light twice for each cycle of a busy neighbour, never under the shortest cycle', () => {
+    const cycles = (busy: number) => planSignals(corridor(), (id) => (id === 1 || id === 20 ? busy : 100)).map((p) => p.phases.reduce((t, ph) => t + ph.duration, 0));
+    const [a, b] = cycles(760);
+    expect(a!).toBeGreaterThan(2 * TIMING.minCycle);
+    expect(b!).toBeCloseTo(a! / 2, 5);
+    const [c, d] = cycles(400);
+    expect(c!).toBeLessThan(2 * TIMING.minCycle);
+    expect(d!).toBeCloseTo(c!, 5);
+  });
 });

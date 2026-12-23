@@ -10,6 +10,8 @@ export const TIMING = {
   sameAxis: 0.5,
   arterialPriority: 3,
   maxLink: 600,
+  rightOnRed: true,
+  halfCycles: true,
 };
 
 export const LEFT = { turn: 0.5, minVolume: 120, product: [50_000, 90_000, 110_000] };
@@ -79,7 +81,7 @@ export function planSignals(spec: NetworkSpec, volume: (edgeId: number) => numbe
     const phases = groups.flatMap((g) => phasesFor(g, outs, volume, turn));
     const { greens } = webster(phases.map((p) => p.ratio));
     plans.push({
-      node: s.node, offset: 0, yellow: TIMING.yellow, source: 'estimated',
+      node: s.node, offset: 0, yellow: TIMING.yellow, source: 'estimated', rightOnRed: TIMING.rightOnRed,
       flowRatio: phases.reduce((a, p) => a + p.ratio, 0),
       phases: phases.map((p, i) => ({ duration: greens[i]! + TIMING.lostPerPhase, green: p.green.map((e) => e.id) })),
     });
@@ -141,7 +143,8 @@ function coordinate(spec: NetworkSpec, plans: Plan[]) {
         const child = byNode.get(l.to)!;
         if (done.has(child.node)) continue;
         done.add(child.node);
-        stretch(child, cycle);
+        const own = child.phases.reduce((s, ph) => s + ph.duration, 0);
+        stretch(child, TIMING.halfCycles && own <= cycle / 2 + 1e-9 ? cycle / 2 : cycle);
         const dir = startHeading(l.first);
         const leave = phaseStart(p, (id) => sameAxis(endHeading(edges.get(id)!), dir));
         const arrive = phaseStart(child, (id) => id === l.last.id);

@@ -22,7 +22,7 @@ export interface EdgeSpec {
 
 export interface PhaseSpec { duration: number; green: number[] }
 
-export interface SignalSpec { node: number; offset: number; yellow: number; phases: PhaseSpec[]; source?: 'measured' | 'estimated' | 'guess' }
+export interface SignalSpec { node: number; offset: number; yellow: number; phases: PhaseSpec[]; source?: 'measured' | 'estimated' | 'guess'; rightOnRed?: boolean }
 
 export interface OpeningSpec { at: number; duration: number }
 

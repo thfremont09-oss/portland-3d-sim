@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 // @ts-expect-error untyped world-side module
 import { buildGraph, assign, K_PEAK } from '../../src/sim.js';
+// @ts-expect-error untyped world-side module
+import { StopSigns } from '../../src/stops.js';
 import { goreLanes } from '../src/gore';
 import { Sim, WAIT, type Trip } from '../src/engine';
 import { lightFor } from '../src/signal';
+import { TIMING } from '../src/timing';
 import { summarize } from '../src/metrics';
 import { allowedLanes, Network, type Edge, type Point } from '../src/network';
 import { RouteSampler, toSpec, turnVolumes, type TwinNet } from '../src/twin';
@@ -12,6 +15,8 @@ const arg = (name: string, fallback: number) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? Number(process.argv[i + 1]) : fallback;
 };
+TIMING.rightOnRed = !process.argv.includes('--no-right-on-red');
+TIMING.halfCycles = !process.argv.includes('--one-cycle');
 const WARM = arg('warm', 1800);
 const HOUR = 3600;
 const SCALE = arg('scale', 1);
@@ -27,6 +32,7 @@ function mulberry32(seed: number) {
 }
 
 const raw = JSON.parse(readFileSync('../public/data/net.json', 'utf8'));
+const listed = process.argv.includes('--listed'), streets = JSON.parse(readFileSync('../public/data/streets.json', 'utf8'));
 goreLanes(raw, buildGraph(raw));
 for (const e of raw.edges) {
   const P: Point[] = [];
@@ -40,7 +46,7 @@ const g = buildGraph(raw);
 const res = await assign(g, raw.zones, od, { iters: 14 });
 const flags = new Uint8Array(raw.edges.length);
 for (let a = 0; a < g.m; a++) flags[g.edge[a]] |= g.dir[a] > 0 ? 1 : 2;
-const net = new Network(toSpec(g, raw as TwinNet, flags.map((b) => (b === 3 ? 1 : 0)), res.v, process.argv.includes('--no-turns') ? undefined : turnVolumes(g, raw.zones, od, res)));
+const net = new Network(toSpec(g, (listed ? raw : { ...raw, signals: streets.lights }) as TwinNet, flags.map((b) => (b === 3 ? 1 : 0)), res.v, process.argv.includes('--no-turns') ? undefined : turnVolumes(g, raw.zones, od, res)));
 const sampler = new RouteSampler(g, raw.zones, od, res, net);
 if (process.env.LANES_OF) {
 for (const id of (process.env.LANES_OF ?? '').split(',').filter(Boolean).map(Number)) {
@@ -73,12 +79,14 @@ while ((t += -Math.log(1 - rand()) / (perHour / HOUR)) < WARM + HOUR) {
 
 const sim = new Sim(net);
 sim.addTrips(trips);
+const signs = new StopSigns(sim, new Map(listed ? [] : streets.stopArcs));
+const drive = (seconds: number) => { for (let k = Math.round(seconds / sim.dt); k > 0; k--) { sim.step(); signs.step(sim.dt); } };
 const t0 = performance.now();
-sim.run(WARM);
+drive(WARM);
 const before = new Map([...sim.stats].map(([k, s]) => [k, s.out]));
 sim.finished.length = 0;
 const detours = sim.detours, gaveUp = sim.gaveUp, lost = sim.lost;
-sim.run(HOUR);
+drive(HOUR);
 const ran = (performance.now() - t0) / 1000;
 
 type Row = { a: number; name: string; target: number; macro: number; micro: number; measured: boolean; year: number };
@@ -119,6 +127,8 @@ console.log(`Counts: MaineDOT 2025 AADT x ${K_PEAK} busiest-hour share (assumed)
 console.log('| Compared with counted streets | Car-by-car engine | Friend\'s traffic model |\n| --- | ---: | ---: |');
 const mi = fit(counted, (x) => x.micro), ma = fit(counted, (x) => x.macro);
 for (const k of Object.keys(mi) as (keyof typeof mi)[]) console.log(`| ${k} | ${mi[k]} | ${ma[k]} |`);
+const flow = (name: RegExp) => { const l = counted.filter((x) => name.test(x.name)); return l.length ? Math.round(100 * l.reduce((s, x) => s + x.micro, 0) / l.reduce((s, x) => s + x.target, 0)) : 0; };
+console.log(`SUMMARY ${JSON.stringify({ seed: SEED, trips: r.trips, onRoad: r.onRoad, gaveUp: sim.gaveUp - gaveUp, lost: sim.lost - lost, r2: mi['r²'], geh5: mi['GEH under 5'], rmse: mi.RMSE, share: mi['model ÷ counts'], nb1110: rows.find((x) => x.a === 1110)?.micro, i295nb: flow(/295 Nb/i), i295sb: flow(/295 Sb/i), seconds: Math.round(ran) })}`);
 console.log('\nTarget: GEH under 5 on at least 85% of counted streets (the usual calibration standard).');
 
 const n = arg('misses', 15);

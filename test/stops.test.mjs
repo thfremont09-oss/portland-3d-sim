@@ -37,9 +37,11 @@ test('the engine runs the real lights from streets.json, not every corner on the
 test('drivers stop at every stop sign and nobody runs a red light', () => {
   const sim = cars.sim, seen = new Map(), far = new Set();
   sim.crossings = [];
-  let k = 0, stops = 0, rolled = 0, lights = 0, reds = 0;
+  const lit = [...sim.net.edges.values()].filter(e => e.signal?.rightOnRed && !signs.has(e.id)), paused = new Map();
+  let k = 0, stops = 0, rolled = 0, lights = 0, reds = 0, rights = 0;
   for (let i = 0; i < 2400; i++) {
     cars.step(0.1);
+    for (const e of lit) { const c = sim.lanes.get(e.id)[0][0], key = c && `${e.id}:${c.id}`; if (c && e.length - c.s < 3) paused.set(key, Math.min(paused.get(key) ?? Infinity, c.v)); }
     for (const [id, x] of signs) for (const list of sim.lanes.get(id)) for (const c of list) {
       const d = x.e.length - c.s;
       if (d > 15) far.add(`${id}:${c.id}`);
@@ -48,12 +50,16 @@ test('drivers stop at every stop sign and nobody runs a red light', () => {
     for (; k < sim.crossings.length; k++) {
       const x = sim.crossings[k], e = sim.net.edges.get(x.from), key = `${x.from}:${x.id}`;
       if (signs.has(x.from)) { if (far.has(key)) { stops++; if (!(seen.get(key) < 0.6)) rolled++; } }
-      else if (e.signal) { lights++; if (red(e, x.t)) reds++; }
+      else if (e.signal) {
+        const turn = sim.net.connector(e, x.lane, sim.net.edge(x.to)).connector.turn; lights++;
+        if (red(e, x.t)) { if (turn === 'right' && x.lane === 0 && paused.get(key) < 0.3) rights++; else reds++; }
+      }
     }
   }
   assert.ok(stops > 300, `only ${stops} cars went through a stop sign in 4 minutes`);
   assert.equal(rolled, 0, `${rolled} of ${stops} cars rolled through a stop sign`);
   assert.ok(lights > 1000, `only ${lights} cars went through a light`);
   assert.equal(reds, 0, `${reds} of ${lights} cars ran a red light`);
+  assert.ok(rights > 20, `only ${rights} cars turned right on red after stopping`);
   assert.ok(sim.count > 1000, `only ${sim.count} cars after 4 minutes: stop signs may be jamming traffic`);
 });
