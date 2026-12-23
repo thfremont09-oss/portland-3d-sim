@@ -6,8 +6,12 @@ The city is the interface. Panels are quiet, solid and small; the model fills th
 
 Not based on UXKIN examples (that library wasn't connected).
 
+## Opening menu
+- The page opens on a low view over the wharves in fall morning light, drifting slowly (still when reduced motion is on). Three ways in: Explore the city, Plan a change, Take a tour. Links to a place, plan or tour skip the menu.
+- White text sits on a dark shade that is at least 74% solid behind every line. Pointing at Plan a change previews zoning.
+
 ## Two tabs
-- **City** is for exploring. The model fills the screen, with one bar of five controls at the bottom. Nothing is colored by data. A click opens a small card.
+- **City** is for exploring. The model fills the screen, with one bar of five controls at the bottom. Nothing is colored by data. A click opens a small card. Controls are always dark, so the city stays the bright thing on screen.
 - **Planning** is for work. Tools are docked left, details docked right. One land layer and one street layer can be on together, each with its key. It is always drawn in daylight, so colors match the key.
 - Changes made in Planning stay in City, with a note that says so.
 

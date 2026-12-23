@@ -52,7 +52,7 @@ export function menu() {
 }
 export function start(id, step = 0) {
   const s = STORIES.find(x => x.id === id); if (!s) return false;
-  hooks.close(); hooks.tab('city'); if (!on) { const o = cam.position.clone().sub(ctl.target), r = o.length(); kept = { changes: new Map(S.changes), labels: S.labels.slice(), undo: (S.undo || []).slice(), built: build.keep(), shown: new Set(shown), game: peek.game, hour: S.hour, season: S.season, weekend: S.weekend, mode: S.mode, play: S.play, view: S.foot ? null : [ctl.target.toArray(), r, Math.acos(o.y / r), Math.atan2(o.x, o.z)] }; }
+  hooks.leaveMenu(); hooks.close(); hooks.tab('city'); if (!on) { const o = cam.position.clone().sub(ctl.target), r = o.length(); kept = { changes: new Map(S.changes), labels: S.labels.slice(), undo: (S.undo || []).slice(), built: build.keep(), shown: new Set(shown), game: peek.game, hour: S.hour, season: S.season, weekend: S.weekend, mode: S.mode, play: S.play, view: S.foot ? null : [ctl.target.toArray(), r, Math.acos(o.y / r), Math.atan2(o.x, o.z)] }; }
   if (S.foot) foot.leave(); on = s; S.story = true; if (S.play) $('#play').click(); document.body.classList.add('story'); select(null); return go(Math.max(0, Math.min(s.steps.length - 1, step)));
 }
 const above = ([t, d, pol, az]) => small ? [[t[0] + d * .2 * Math.sin(az), 0, t[2] + d * .2 * Math.cos(az)], d, pol, az] : [t, d, pol, az];
