@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './bundle.mjs';
+import { HOLD, waitLeft } from '../src/verse.js';
 
 const html = readFileSync(join(root, 'public/index.html'), 'utf8'), src = readdirSync(join(root, 'src')).filter(f => f.endsWith('.js')).map(f => readFileSync(join(root, 'src', f), 'utf8')).join('\n');
 const has = id => html.includes(`id="${id}"`) || src.includes(`id="${id}"`) || src.includes(`.id = '${id}'`) || src.includes('id="b-${') && /^b-/.test(id);
@@ -30,4 +31,16 @@ test('shared links carry a preview picture of the stated size', () => {
   assert.equal(url.protocol, 'https:'); assert.ok(og('title') && og('description') && og('image:alt'));
   let i = 2; while (!(jpg[i + 1] >= 0xc0 && jpg[i + 1] <= 0xc2)) i += 2 + jpg.readUInt16BE(i + 2);
   assert.deepEqual([jpg.readUInt16BE(i + 7), jpg.readUInt16BE(i + 5)], [+og('image:width'), +og('image:height')]);
+});
+
+test('the poem stays up long enough to read, but never blocks a shared link or a click', () => {
+  assert.match(html, /Often I think of the beautiful town<\/span><span>That is seated by the sea;/);
+  assert.equal(waitLeft(1000, 400, false, false), HOLD - 600);
+  assert.equal(waitLeft(9000, 400, false, false), 0);
+  assert.equal(waitLeft(1000, 400, true, false), 0); assert.equal(waitLeft(1000, 400, false, true), 0);
+});
+
+test('map credit is visible without opening the source list', () => {
+  const about = html.slice(html.indexOf('id="about"')), at = about.indexOf('OpenStreetMap contributors');
+  assert.ok(at > 0 && at < about.indexOf('<details'));
 });

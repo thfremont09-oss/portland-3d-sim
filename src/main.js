@@ -1,3 +1,4 @@
+import { waitLeft } from './verse.js';
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
@@ -48,7 +49,7 @@ async function boot() {
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();
   cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); cars.ground = (x, z) => (R.lift(x, z) ?? T.h(x, z)) + .36; base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T, uni.night); walkers.solid = (x, z) => buildingAt(x, z).some(i => inRing(B.list[i].ring, x, z)); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
   labels = makeLabels($('#names'), net, parcels, B.list, T, covered);
-  ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; document.body.classList.add('ready'); requestAnimationFrame(loop); if (!location.hash) { document.body.classList.add('menu'); goTo(MENU, true); } else if (!calm && !test) swoop();
+  ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; lift(); requestAnimationFrame(loop); if (!location.hash) { document.body.classList.add('menu'); goTo(MENU, true); } else if (!calm && !test) swoop();
 }
 function tiles({ geo, list }, side = 320) {      // one mesh per block of the city, so only the blocks in view are drawn
   const sets = new Map(), P = geo.attributes.position, I = geo.index;
@@ -208,6 +209,9 @@ let last = 0, shT = 0, slow = 0, tally = 0; function frame(dt) {
 }
 function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); slow = dt > .045 ? slow + 1 : Math.max(0, slow - .5); if (slow > 50 && (finish || ren.getPixelRatio() > .9)) { if (ren.getPixelRatio() > 1.3 || !finish) { ren.setPixelRatio(Math.max(.85, ren.getPixelRatio() * .78)); size(); } else { finish.dispose(); finish = null; scene.fog = haze; } slow = 0; S.lite = true; } } if (!test) requestAnimationFrame(loop); }
 window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, frame, step: (n, dt = .1) => { for (let i = 0; i < n; i++) cars.step(dt); }, get cars() { return cars; }, get walkers() { return walkers; }, get net() { return net; }, get parcels() { return parcels; }, get B() { return B; }, change, hooks, get after() { return S.after; }, get base() { return base; } };
+const verse = { done: false, skip: false }, shown = () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? performance.now();
+function lift() { verse.done = true; const left = waitLeft(performance.now(), shown(), verse.skip, !!location.hash); left ? setTimeout(() => document.body.classList.add('ready'), left) : document.body.classList.add('ready'); }
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { verse.skip = true; if (verse.done) document.body.classList.add('ready'); }, { once: true });
 const ready = boot().catch(e => { console.error(e); $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; });
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };

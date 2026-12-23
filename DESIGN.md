@@ -6,9 +6,12 @@ The city is the interface. Panels are quiet, solid and small; the model fills th
 
 Not based on UXKIN examples (that library wasn't connected).
 
+## Loading
+Two lines of Longfellow's "My Lost Youth" (public domain) stay up for at least 3.3 seconds. A click or key skips the wait, and shared links don't wait.
+
 ## Opening menu
-- The page opens on a low view over the wharves in fall morning light, drifting slowly (still when reduced motion is on). Three ways in: Explore the city, Plan a change, Take a tour. Links to a place, plan or tour skip the menu.
-- White text sits on a dark shade that is at least 74% solid behind every line. Pointing at Plan a change previews zoning.
+- The page opens on a low view over the wharves in fall morning light, drifting slowly (still when reduced motion is on). Three ways in: Look around, Change something, Take a tour. They are lines of text, with no icons. Links to a place, plan or tour skip the menu.
+- White text sits on a dark shade that is at least 74% solid behind every line. Pointing at Change something previews zoning.
 - `public/preview.jpg` is the picture shown when the link is shared. It is this view at 1200 by 630. Take a new one if the view changes.
 
 ## Two tabs
@@ -25,17 +28,18 @@ Not based on UXKIN examples (that library wasn't connected).
 | soft | #4d6369 | #a3b8bb | Secondary text, 4.5:1 or better |
 | line | #d5dfe0 | #2a444b | Dividers |
 | wash | #eef3f2 | #18343b | Input and control fills |
-| harbor | #0b5563 | #7cc6d2 | Buttons, links, focus |
+| harbor | #0b5563 | #e6d3a3 | Buttons, links, focus |
 | chart magenta | #b5157a | #ff7cc4 | Selected or changed, nothing else |
 
 Congestion: #3f9e86, #d9b92f, #dd7a2e, #ab2038. Change: teal for less traffic, magenta for more.
 Zoning follows planning convention: homes yellow to brown, business red, industry purple, parks green, waterfront blue.
 
 ## Type
-Overpass (drawn from US highway signs). 20/700 title, 17/700 panel heading, 15 body, 13 notes. Tabular numerals. Sentence case.
+Goudy Bookletter 1911 for titles, neighborhood names, the poem and the note about the data. It has one weight, so never bold it. Libre Franklin for everything people press or look up: 17/700 panel heading, 15 body, 13 notes. Tabular numerals. Sentence case.
 
 ## Shape
-4px spacing steps. Panels 10px radius, controls 6px. One soft shadow on panels. Icons are 1.75px strokes.
+4px spacing steps. Corners are nearly square: 3px. Panels have a thin edge and a small shadow. Icons are 1.75px strokes.
 
 ## Words
 Every number says where it came from: Measured, State estimate, Our estimate, or Typical pattern. Moving cars are always called a model.
+The data note is written the way you'd explain it to a neighbor. The full source list sits under it, and the OpenStreetMap credit is always visible.
