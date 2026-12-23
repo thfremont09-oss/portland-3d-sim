@@ -1,5 +1,5 @@
 // "See it from the sidewalk": the camera at eye height, on foot.
-import { city, S, T, net, B, parcels, cam, ctl, $, hooks, goTo, show, setSeason, redraw, select, edgeAt, buildingAt, small } from './main.js';
+import { openWay, W, city, S, T, net, B, parcels, cam, ctl, $, hooks, goTo, show, setSeason, redraw, select, edgeAt, buildingAt, small } from './main.js';
 import { inRing } from './city.js';
 import { spots } from './parking.js';
 import { spaces } from './lots.js';
@@ -16,7 +16,7 @@ function floor(x, z, from) {                     // street or bridge height if o
   for (let k = 1; k < e.P.length; k++) { const a = e.P[k - 1], b = e.P[k], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); if (d < bd) { bd = d; best = e.y[k - 1] + (e.y[k] - e.y[k - 1]) * t; } }
   return from !== undefined && Math.abs(best - from) > 3 && Math.abs(land - from) < Math.abs(best - from) ? land : Math.max(best, land);
 }
-const wet = (x, z) => T.h(x, z) < .4 && edgeAt(x, z, 3) < 0;
+const wet = (x, z) => (T.h(x, z) < .4 || W(x, z)) && edgeAt(x, z, 3) < 0;
 export const free = (x, z) => ![[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].some(([a, b]) => solid(x + a, z + b)) && !wet(x, z);
 
 const HIGHWAY = /295|Ramp|Rinv|Rd Inv|Connector/i;
@@ -37,7 +37,9 @@ export function spotFor(x, z, size, want = Math.max(16, size * .75 + 9)) {      
   }
   return best;
 }
-const spotOnStreet = sel => { const e = net.edges[sel.e], p = sel.x === undefined ? e.P[e.P.length >> 1] : [sel.x, sel.z], s = spotFor(p[0], p[1], 0); if (!s) return null; const a = e.P[0], b = e.P.at(-1); return { ...s, yaw: Math.atan2(a[0] - b[0], a[1] - b[1]), pitch: .04 }; };
+const wall = (x, z) => yaw => Math.min(...[-.25, 0, .25].map(t => { let d = .5; while (d < 40 && !solid(x - Math.sin(yaw + t) * d, z - Math.cos(yaw + t) * d)) d += .5; return d; }));   // metres to the first wall, across the middle of the view
+export const face = (s, yaw) => ({ ...s, yaw: openWay(yaw, wall(s.x, s.z)), pitch: .04 });
+const spotOnStreet = sel => { const e = net.edges[sel.e], p = sel.x === undefined ? e.P[e.P.length >> 1] : [sel.x, sel.z], s = spotFor(p[0], p[1], 0); if (!s) return null; const a = e.P[0], b = e.P.at(-1); return face(s, Math.atan2(a[0] - b[0], a[1] - b[1])); };
 
 export function enter(spot) {
   if (!spot) return false; hooks.leavePast?.(); hooks.leaveMenu(); Object.assign(me, spot); me.y = floor(me.x, me.z); if (!S.foot) fov = cam.fov;

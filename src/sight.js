@@ -24,3 +24,10 @@ export function shadeBox(d, c) { const r = 1.12 ** Math.ceil(Math.log(Math.min(2
 
 // Draw near blocks before far ones, then streets, water, ground and sky, so hidden surfaces are never painted.
 export function nearFirst(blocks) { for (const b of blocks) b.renderOrder = -2 + Math.min(1, b.geometry.boundingSphere.distanceToPoint(eye) * 1e-4); }
+
+// Which way to look when you land on a sidewalk: the way asked for if it is open, else the nearest turn that is. `wall` gives the metres to a wall that way.
+export function openWay(yaw, wall, want = 18) {
+  let best = yaw, far = 0;
+  for (const t of [0, .25, -.25, .5, -.5, Math.PI, Math.PI - .25, Math.PI + .25, .9, -.9, 1.4, -1.4, 1.9, -1.9, 2.4, -2.4]) { const d = wall(yaw + t); if (d >= want) return yaw + t; if (d > far) { far = d; best = yaw + t; } }
+  return best;
+}

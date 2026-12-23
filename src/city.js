@@ -10,6 +10,23 @@ export const pts = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.
 export const inRing = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 export const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
+// The scan's bare ground leaves out wharf decks, so between the shoreline and the harbor floor there was only water. This puts them back:
+// inside the city's shoreline along the harbor, low ground gets the height the same scan measured at the foot of the nearest building.
+const HARBOR = [400, 100, 1500, 1150], DECK = 20;     // x0, z0, x1, z1 in metres, and decimetres: a deck is never lower than this
+export function wharves(city, roofs) {
+  const [x0, z0] = city.meta.frame, [nx, , cell] = city.meta.grid, g = new Int16Array(bytes(city.terrain).buffer), land = city.pen.map(pts), feet = [], out = new Map();
+  city.buildings.forEach((b, i) => { const s = roofs[i], [x, z] = pts(b[0][0])[0]; if (s && s[0] >= DECK && s[0] < 40 && x > HARBOR[0] - 100 && x < HARBOR[2] + 100 && z > HARBOR[1] - 100 && z < HARBOR[3] + 100) feet.push([x, z, s[0]]); });
+  const col = v => Math.floor((v - x0) / cell), row = v => Math.floor((v - z0) / cell);
+  for (let j = row(HARBOR[1]); j < row(HARBOR[3]); j++) for (let i = col(HARBOR[0]); i < col(HARBOR[2]); i++) {
+    const on = [.5, 2.5, 4.5, 6.5, 8.5].some(a => [.5, 2.5, 4.5, 6.5, 8.5].some(b => land.some(p => inRing(p, x0 + i * cell + a, z0 + j * cell + b)))); if (!on) continue;
+    for (const k of [j * nx + i, j * nx + i + 1, (j + 1) * nx + i, (j + 1) * nx + i + 1]) {      // corners past the edge are raised too, so the deck stays flat. The water there is cut out of the ground picture
+      if (g[k] >= DECK || out.has(k)) continue; const x = x0 + k % nx * cell, z = z0 + Math.floor(k / nx) * cell; let best = 1e9, h = 0;
+      for (const f of feet) { const d = Math.hypot(f[0] - x, f[1] - z); if (d < best) { best = d; h = f[2]; } } out.set(k, h);
+    }
+  }
+  return [...out].flat();
+}
+
 // `level` lists ground heights to correct: the scan says sports fields are flat, but the hills use one height every 9 metres.
 export function makeTerrain(city, level = []) {
   const [x0, z0, W, H] = city.meta.frame, [nx, nz, cell] = city.meta.grid, g = new Int16Array(bytes(city.terrain).buffer); for (let i = 0; i < level.length; i += 2) g[level[i]] = level[i + 1];
@@ -87,7 +104,7 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
   outlines.forEach((R, i) => { if (!R) return; const xs = R.map(p => p[0]), zs = R.map(p => p[1]); for (let x = Math.floor(Math.min(...xs) / 25); x <= Math.max(...xs) / 25; x++) for (let z = Math.floor(Math.min(...zs) / 25); z <= Math.max(...zs) / 25; z++) (cells.get(x * 10000 + z) || cells.set(x * 10000 + z, []).get(x * 10000 + z)).push(i); });
   city.buildings.forEach((b, bi) => {
     if (heights[bi] === 0) return;               // an old outline: the scan and the 2022 photo show no building there
-    let [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b; const scan = roofs[bi], known = scan ? null : heights[bi], counted = floors > 0 && (guess === 1 || guess === 0); if (known) [hd, floors, guess] = known; const method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : dm(lo + hi) / 2, start = m.count;
+    let [rings, pi, lo, hi, hd, guess, floors, gab, tower] = b; const scan = roofs[bi], known = scan ? null : heights[bi], counted = floors > 0 && (guess === 1 || guess === 0); if (known) [hd, floors, guess] = known; const method = scan ? 5 : guess, p = parcels[pi], use = p ? p[3] : '', r1 = hash(bi + 1), r2 = hash(bi * 3.7 + 9), h = dm(scan ? scan[1] : hd), tri0 = m.i.length, y0 = dm(lo) - .8, mid = scan ? dm(scan[0]) : lo < 0 ? Math.max(dm(lo + hi) / 2, T.h(...pts(rings[0]).reduce((s, q, _, a) => [s[0] + q[0] / a.length, s[1] + q[1] / a.length], [0, 0]))) : dm(lo + hi) / 2, start = m.count;
     const outer = pts(rings[0]), core = p && (/^B-3|IS-FBC|WCZ|B-5/.test(p[10]) || p[12]), tilted = scan ? scan[2] === 1 : !!gab, r3 = hash(bi * 1.9 + 4);
     const k = look({ use: known?.[5] || use, year: BUILT[p?.[13]?.trim()] || BUILT[p?.[2]] || p?.[7] || known?.[4] && 2022, h, core: p && /^B-3|IS-FBC|WCZ|B-5/.test(p[10]), old: p?.[12], name: p?.[13] || '', tilted, r1, r2, r3 }), { col, home: house } = k, roofCol = tilted ? k.slope : k.flat;
     const eave = scan ? eaves(scan) : gab ? Math.max(2.4, h - 1.8) : h, fh = known?.[5] ? eave : floorHeight(k, eave, floors), open = (x, z, nx, nz) => [5, 9].some(d => (cells.get(cell(x + nx * d, z + nz * d)) || []).some(i => i !== bi && inRing(outlines[i], x + nx * d, z + nz * d))) ? 0 : faces(x, z, nx, nz), ground = scan ? footprint(scan) : gab ? pts(gab) : outer, front = frontWall(ground, open) || frontWall(ground, faces);

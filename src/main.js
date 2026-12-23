@@ -1,10 +1,10 @@
-import { waitLeft } from './verse.js';
+import { waitLeft, LOAD } from './verse.js';
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
 import { goreLanes } from '../sim/src/gore.ts';
-import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
-import { look, Pace, shadeBox, nearFirst } from './sight.js';
+import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, wharves, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
+import { look, Pace, shadeBox, nearFirst, openWay } from './sight.js';
 import { facade } from './facade.js';
 import { Cars } from './cars.js';
 import { Walkers } from './people.js';
@@ -26,17 +26,21 @@ let city, parcels, net, tall, sports, streets, corners, T, G, W, B, R, cars, wal
 const uni = { night: { value: 0 }, snow: { value: 0 }, plan: { value: 0 }, time: { value: 0 }, year: { value: 0 } };   // year is 0 today
 
 // ---------------------------------------------------------------- load
-async function json(u, share) {
-  const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); if (!r.body) return r.json(); const rd = r.body.getReader(), out = []; for (;;) { const { done, value } = await rd.read(); if (done) break; out.push(value); json.got = (json.got || 0) + value.length; $('#bar').style.width = Math.min(92, json.got / 27e3) + '%'; $('#loadn').textContent = (json.got / 1e6).toFixed(1) + ' MB of map data'; }
+async function once(u) {
+  const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); if (!r.body) return r.json(); const rd = r.body.getReader(), out = []; for (;;) { const { done, value } = await rd.read(); if (done) break; out.push(value); json.got = (json.got || 0) + value.length; $('#bar').style.width = Math.min(92, json.got / LOAD * 92) + '%'; if (!json.quiet) $('#loadn').textContent = (json.got / 1e6).toFixed(1) + ' MB of map data'; }
   return JSON.parse(await new Blob(out).text());
 }
+const json = u => once(u).catch(() => new Promise(r => setTimeout(r, 900)).then(() => once(u)));   // one more try, for a shaky connection
+// Files the controls can't work without. They start downloading right away, and the loading screen stays until they are in (see `begin`).
+const early = {}, load = f => early[f] ||= json('data/' + f).catch(e => { fail(e); return new Promise(() => {}); });
+['parking', 'lots', 'rules', 'issues', 'travel', 'transit'].forEach(f => load(f + '.json'));
 const idle = () => new Promise(r => setTimeout(r));
 async function boot() {
   let scan, bridges, worth; [city, parcels, net, scan, sports, streets, bridges, worth, tall] = await Promise.all(['city', 'parcels', 'net', 'roofs', 'fields', 'streets', 'bridges', 'values', 'heights'].map(f => json(`data/${f}.json`)));
   goreLanes(net, buildGraph(net));
   if (scan.buildings !== city.buildings.length || tall.count !== city.buildings.length) throw new Error('roofs.json or heights.json does not match city.json. Run scripts/roofs.py and scripts/heights.py again.');
-  $('#loadn').textContent = 'Raising 4,571 buildings'; await idle();
-  T = makeTerrain(city, sports.terrain); W = waterMask(city, T); setupScene();
+  json.quiet = true; $('#loadn').textContent = 'Raising 4,571 buildings'; await idle();
+  T = makeTerrain(city, sports.terrain.concat(wharves(city, scan.roofs))); W = waterMask(city, T); setupScene();
   ground = makeGround({ ...city, buildings: city.buildings.filter((b, i) => tall.buildings[i] !== 0) }, parcels, T, small ? 2048 : 4096); ground.draw(); ren.initTexture?.(ground.tex);
   const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0, .2, true); old(add(new THREE.Mesh(T.geo, tm), 0, 1)).renderOrder = 8;
   add(new THREE.Mesh(makeShore(city, T), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: 2 })), 0, 1);
@@ -48,9 +52,9 @@ async function boot() {
   trees = new Trees(scene, T, city, uni, small); trees.sets.flat().forEach(m => m && old(m)); hi = { g: old(new THREE.Group()) }; scene.add(hi.g);
   parcels.forEach((p, i) => { [p[8], p[9], p.net, p.homes] = worth.lots[i] || [0, 0, 0, 0]; }); indexAll(); const b = bytes(net.od), n = net.zones.length; od = new Float64Array(n * n); for (let i = 0; i < n * n; i++) od[i] = (b[i * 2] | b[i * 2 + 1] << 8) / 20;
   $('#loadn').textContent = 'Working out where traffic goes'; await idle();
-  cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); cars.ground = (x, z) => (R.lift(x, z) ?? T.h(x, z)) + .36; base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T, uni.night); walkers.solid = (x, z) => buildingAt(x, z).some(i => inRing(B.list[i].ring, x, z)); json('data/transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
+  cars = new Cars(scene, net, small ? 700 : 1800); cars.rules(streets); cars.night = uni.night; cars.mesh.material = cars.material(); cars.ground = (x, z) => (R.lift(x, z) ?? T.h(x, z)) + .36; base = await solve(new Map()); now = base; useFlows(base); walkers = new Walkers(scene, T, uni.night); walkers.solid = (x, z) => buildingAt(x, z).some(i => inRing(B.list[i].ring, x, z)); load('transit.json').then(f => cars.useTimetable(f)).then(() => walkers.plan(net, cars)).catch(e => console.warn('buses or walkers did not load', e));
   labels = makeLabels($('#names'), net, parcels, B.list, T, covered);
-  ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); $('#bar').style.width = '100%'; lift(); requestAnimationFrame(loop); if (!location.hash) { document.body.classList.add('menu'); goTo(MENU, true); } else if (!calm && !test) swoop();
+  ui(); setTime(S.hour); setSeason(S.season); setMode('model'); home(true); if (!location.hash) { document.body.classList.add('menu'); goTo(MENU, true); } else if (!calm && !test) swoop();
 }
 function tiles({ geo, list }, side = 320) {      // one mesh per block of the city, so only the blocks in view are drawn
   const sets = new Map(), P = geo.attributes.position, I = geo.index;
@@ -72,7 +76,10 @@ function setupScene() {
   hemi = new THREE.HemisphereLight('#dfeaf0', '#8c866f', 1.3); sun = new THREE.DirectionalLight('#fff', 3); sun.castShadow = true; sun.shadow.mapSize.set(small ? 2048 : 4096, small ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .6; scene.add(hemi, sun, sun.target);
   sky = old(makeSky(uni)); scene.add(sky); glowing = new SkyLight(ren, scene); if (!small) finish = new Finish(ren, city.meta.frame);
   water = new THREE.Mesh(new THREE.CircleGeometry(12500, 48).rotateX(-Math.PI / 2), makeWater(uni)); water.position.y = .55; water.receiveShadow = true; water.renderOrder = 7; scene.add(old(water)); addEventListener('resize', size); size();
+  $('#c').addEventListener('webglcontextrestored', relight);
 }
+// A phone can throw away the graphics when you switch apps. The city comes back by itself, but the light from the sky has to be made again.
+function relight() { scene.environment = null; glowing = new SkyLight(ren, scene); if (finish) { finish.dispose(); finish = new Finish(ren, city.meta.frame); } setTime(S.hour); redraw(); }
 const shift = { x: 0, y: 0 };
 function frameView(ease = 1) {
   const w = innerWidth, h = innerHeight, on = drafting(), x = S.menu && w > 760 ? w * -.1 : !on || w <= 760 ? 0 : S.sel ? w <= 980 ? 176 : 0 : -176, y = on && S.sel && w <= 760 ? h * .22 : 0;
@@ -214,7 +221,12 @@ window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, fram
 const verse = { done: false, skip: false }, shown = () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? performance.now();
 function lift() { verse.done = true; const left = waitLeft(performance.now(), shown(), verse.skip, !!location.hash); left ? setTimeout(() => document.body.classList.add('ready'), left) : document.body.classList.add('ready'); }
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { verse.skip = true; if (verse.done) document.body.classList.add('ready'); }, { once: true });
-const ready = boot().catch(e => { console.error(e); $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; });
+let begun = false;
+function fail(e) { console.error(e); if (begun) return; begun = true; $('#load').innerHTML = `<h1>The city didn't load</h1><p>${/WebGL/i.test(e?.message) ? 'This browser has 3D graphics turned off. Try Chrome or Safari on a computer.' : 'Some map data didn\'t arrive. Check your connection and reload the page.'}</p>`; }
+addEventListener('error', e => { if (!begun && e.error && /app\.js/.test(e.filename)) fail(e.error); });
+const ready = boot().catch(e => { fail(e); return new Promise(() => {}); });
+// index.js calls this once every control is connected, so nothing on screen is ever dead.
+function begin() { if (begun) return; begun = true; $('#bar').style.width = '100%'; requestAnimationFrame(t => { loop(t); lift(); }); }
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };
-export { calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh, ground, trees, labels, blocks, R };
+export { load, begin, openWay, W, calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh, ground, trees, labels, blocks, R };

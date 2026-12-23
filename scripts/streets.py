@@ -37,9 +37,11 @@ for g,p in layer('mk_polys'):
 out['covered']=[i for i,e in enumerate(E) if e['cls']!='Interstate' and line[i].length and line[i].intersection(U).length/line[i].length>.7]
 # ---------- paint. styles: 0 white, 1 broken white, 2 double yellow, 3 yellow, 4 broken yellow, 5 green
 STY={'LELDblSolid':(2,.12),'LELSolid':(3,.12),'LELBroken':(4,.12),'LELDashS':(2,.12),'LELDblDash':(4,.12),'LLBroken':(1,.14),'LLDotted':(1,.14),'RELBroken':(1,.12),'BikeLaneD':(1,.14)}
+land=unary_union(pen_); shapely.prepare(land); beside=unary_union([l.buffer(40) for l in line]); shapely.prepare(beside)
+stray=lambda q:q.intersection(beside).length<q.length/2 and not land.contains(q)   # the city's paint layer also traces the shoreline and streets off the peninsula
 for g,p in layer('mk_lines'):
     if not KEEP.intersects(g): continue
-    s=STY.get(p['FType'],(3 if p['Color']=='Yellow' else 0,.13)); out['lines']+=[[s[0],round(s[1]*100),R(q.simplify(.1).coords)] for q in flat(g) if q.length>.6]
+    s=STY.get(p['FType'],(3 if p['Color']=='Yellow' else 0,.13)); out['lines']+=[[s[0],round(s[1]*100),R(q.simplify(.1).coords)] for q in flat(g) if q.length>.6 and not stray(q)]
 for g,p in layer('mk_cross'):
     if not KEEP.intersects(g): continue
     k=p['FType'] or ''
