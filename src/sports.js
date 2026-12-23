@@ -57,7 +57,7 @@ export function playing(hour, season = S.season, weekend = S.weekend, dark = uni
 // Every game answers two questions for a moment t: where is player i, and where is the ball ([u, v, height]).
 const swing = (t, s, a, b) => Math.sin(t * a + s * 7.3) * .66 + Math.sin(t * b + s * 3.1) * .34;
 const bump = x => Math.abs(x) >= 1.3 ? 0 : .5 + .5 * Math.cos(Math.PI * x / 1.3);
-const SHAPE = { 3: [[-.12, 0], [-.3, .3], [-.3, -.3]], 4: [[-.1, .05], [-.24, .32], [-.24, -.32], [-.38, 0]], 5: [[-.05, 0], [-.2, .32], [-.2, -.32], [-.36, .15], [-.36, -.18]], 6: [[-.05, .12], [-.12, -.28], [-.2, .34], [-.26, -.05], [-.38, .22], [-.38, -.24]], 10: [[-.03, .12], [-.05, -.14], [-.17, .36], [-.2, .1], [-.2, -.12], [-.17, -.36], [-.34, .36], [-.37, .12], [-.37, -.12], [-.34, -.36]] };
+const SHAPE = { 3: [[-.12, 0], [-.3, .3], [-.3, -.3]], 4: [[-.1, .05], [-.24, .32], [-.24, -.32], [-.38, 0]], 5: [[-.05, 0], [-.2, .32], [-.2, -.32], [-.36, .15], [-.36, -.18]], 6: [[-.05, .12], [-.12, -.28], [-.2, .34], [-.26, -.05], [-.38, .22], [-.38, -.24]], 7: [[-.04, .1], [-.08, -.2], [-.17, .36], [-.2, .02], [-.2, -.36], [-.36, .2], [-.36, -.16]], 10: [[-.03, .12], [-.05, -.14], [-.17, .36], [-.2, .1], [-.2, -.12], [-.17, -.36], [-.34, .36], [-.37, .12], [-.37, -.12], [-.34, -.36]] };
 
 function invade(g, kind, seed, n) {              // soccer, frisbee and basketball: two teams share the space and pass
   const hoop = kind === 'basketball', keeper = kind === 'soccer', half = hoop && g.rims < 2, out = keeper ? n - 1 : n, shape = SHAPE[out] || SHAPE[5], beat = hoop ? 1.15 : kind === 'soccer' ? 1.5 : 1.9, turn = hoop ? 8 : 6, L = g.L, W = g.W;
