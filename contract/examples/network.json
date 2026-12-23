@@ -1,5 +1,5 @@
 {
-  "version": "0.11",
+  "version": "0.14",
   "nodes": [
     { "id": 1, "x": 0, "z": 0 },
     { "id": 2, "x": 120, "z": 0 },
@@ -11,7 +11,7 @@
     { "id": 12, "base": 502, "from": 3, "to": 2, "points": [[120, -90], [120, 0]], "lanes": 1, "speed": 11.2, "oneway": true, "priority": 1, "name": "Elm St", "defaulted": ["speed"] }
   ],
   "signals": [
-    { "node": 2, "offset": 0, "yellow": 3, "source": "estimated", "phases": [{ "duration": 30, "green": [10] }, { "duration": 25, "green": [12] }] }
+    { "node": 2, "offset": 0, "yellow": 3, "source": "estimated", "rightOnRed": true, "phases": [{ "duration": 30, "green": [10] }, { "duration": 25, "green": [12] }] }
   ],
   "bridges": [
     { "name": "Elm St Bridge", "gates": [12], "landings": [], "warn": 10, "openings": [{ "at": 46800, "duration": 420 }], "source": "guess" }

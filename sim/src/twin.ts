@@ -73,7 +73,7 @@ export function toSpec(g: TwinGraph, net: TwinNet, both?: ArrayLike<number>, vol
   const gates = edges.filter((e) => e.name === CASCO_BAY.gate && !outDeg[e.to]).map((e) => e.id);
   const landings = edges.filter((e) => e.name === CASCO_BAY.landing && !inDeg[e.from]).map((e) => e.id);
   const bridges: BridgeSpec[] = gates.length && landings.length ? [{ name: CASCO_BAY.name, gates, landings, warn: CASCO_BAY.warn, openings: CASCO_BAY.hours.map((h) => ({ at: h * 3600, duration: CASCO_BAY.closed })), source: 'guess' }] : [];
-  const spec: NetworkSpec = { version: '0.11', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals, bridges };
+  const spec: NetworkSpec = { version: '0.14', nodes: net.nodes.map(([x, z], id) => ({ id, x: x / 10, z: z / 10 })), edges, signals, bridges };
   if (volume) spec.signals = planSignals(spec, (id) => volume[id] ?? 0, turns && ((a, b) => turns.get(turnKey(a, b)) ?? 0));
   return spec;
 }

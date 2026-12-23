@@ -7,7 +7,7 @@ const bridge: BridgeSpec = { name: 'Test', gates: [1], landings: [2], warn: 10, 
 
 function harbor(): NetworkSpec {
   return {
-    version: '0.11',
+    version: '0.14',
     nodes: [{ id: 1, x: 0, z: 0 }, { id: 2, x: 400, z: 0 }, { id: 3, x: 400, z: 30 }, { id: 4, x: 0, z: 30 }],
     edges: [
       { id: 1, base: 1, from: 1, to: 2, points: [[0, 0], [400, 0]], lanes: 2, speed: 13, oneway: true, priority: 3, width: 7, name: 'Out' },
