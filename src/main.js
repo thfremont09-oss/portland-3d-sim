@@ -4,6 +4,7 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { buildGraph, assign, linkTime, laneState, K_PEAK } from './sim.js';
 import { goreLanes } from '../sim/src/gore.ts';
 import { makeTerrain, makeGround, waterMask, makeBuildings, makeStreets, makeShore, wharves, makeRail, inRing, pts, rgb, bytes, hash, Mesh3 } from './city.js';
+import { blocker, settle, rooted } from './place.js';
 import { look, Pace, shadeBox, nearFirst, openWay } from './sight.js';
 import { facade } from './facade.js';
 import { Cars } from './cars.js';
@@ -22,7 +23,7 @@ const small = matchMedia('(max-width: 760px)').matches, calm = matchMedia('(pref
 const S = { hour: 16.4, play: false, weekend: false, season: 'fall', mode: 'model', tab: 'city', land: null, street: null, layers: { land: 'zoning', street: null }, sel: null, changes: new Map(), labels: [], view: 'after', live: !calm, past: null };   // past: the year on the History slider, null for today
 // Filled in by parking.js, planning.js and games.js. main.js calls these when they exist.
 const hooks = { k: 1 };
-let city, parcels, net, tall, sports, streets, corners, T, G, W, B, R, cars, walkers, base, now, od, scene, cam, ren, ctl, sun, hemi, sky, glowing, finish, haze, labels, ground, water, bMat, roadMat, trees, hi, dirty = true, shadowDirty = true, pIndex, bIndex, eIndex;
+let trunk, city, parcels, net, tall, sports, streets, corners, T, G, W, B, R, cars, walkers, base, now, od, scene, cam, ren, ctl, sun, hemi, sky, glowing, finish, haze, labels, ground, water, bMat, roadMat, trees, hi, dirty = true, shadowDirty = true, pIndex, bIndex, eIndex;
 const uni = { night: { value: 0 }, snow: { value: 0 }, plan: { value: 0 }, time: { value: 0 }, year: { value: 0 } };   // year is 0 today
 
 // ---------------------------------------------------------------- load
@@ -40,6 +41,7 @@ async function boot() {
   goreLanes(net, buildGraph(net));
   if (scan.buildings !== city.buildings.length || tall.count !== city.buildings.length) throw new Error('roofs.json or heights.json does not match city.json. Run scripts/roofs.py and scripts/heights.py again.');
   json.quiet = true; $('#loadn').textContent = 'Raising 4,571 buildings'; await idle();
+  const blocked = blocker(streets, city.buildings.filter((b, i) => tall.buildings[i] !== 0)); city.trees = settle(city.trees, 4, blocked); streets.stops = streets.stops.map(s => settle(s, s.length, blocked, 12)).filter(s => s.length); trunk = rooted(city.trees);
   T = makeTerrain(city, sports.terrain.concat(wharves(city, scan.roofs))); W = waterMask(city, T); setupScene();
   ground = makeGround({ ...city, buildings: city.buildings.filter((b, i) => tall.buildings[i] !== 0) }, parcels, T, small ? 2048 : 4096); ground.draw(); ren.initTexture?.(ground.tex);
   const tm = new THREE.MeshStandardMaterial({ map: ground.tex, alphaTest: .5, roughness: .95, polygonOffset: true, polygonOffsetFactor: .6, polygonOffsetUnits: 2 }); snowy(tm, .0, .2, true); old(add(new THREE.Mesh(T.geo, tm), 0, 1)).renderOrder = 8;
@@ -211,12 +213,13 @@ let last = 0, shT = 0, shL = 0, shAt = '', tally = 0; const pace = new Pace(); f
   const walk = S.foot && hooks.foot(dt); if (!walk) ctl.update(); const d = walk || cam.position.distanceTo(ctl.target); cam.near = walk ? .35 : Math.max(2, d * .03); cam.far = d + 14000; frameView(walk || calm ? 1 : Math.min(1, dt * 7)); cam.updateProjectionMatrix(); haze.near = d + 2200; haze.far = d + 9500; sky.position.copy(cam.position); water.position.x = cam.position.x; water.position.z = cam.position.z;
   const gy = T.h(cam.position.x, cam.position.z) + 6; if (!walk && cam.position.y < gy) cam.position.y = gy; look(cam); nearFirst(blocks);
   hooks.years?.(dt); if (S.play) setTime(S.hour + dt * .4); if (S.past) { if (S.live) uni.time.value += dt; } else { if (S.live) { uni.time.value += dt; cars.step(dt); if (walkers) { walkers.season = S.season; walkers.step(dt, cars, S.weekend); if ((tally += dt) > .5) { tally = 0; drawClock(); } } } cars.draw(d); walkers?.draw(d, S.mode); hooks.frame?.(dt, d); corners.show(d, S.mode); corners.update(cars); R.markMesh.visible = S.mode !== 'traffic' && d < 2200; }
+  const live = d < 700 && !S.lite; if (live !== S.live) { S.live = live; cars?.cast(live); walkers?.cast(live); shadowDirty = true; }
   shT += dt; shL += dt; const box = shadeBox(d, ctl.target), at = box.join();   // shadows depend on the sun, not the camera, so turning around redraws nothing
-  if ((shadowDirty || at !== shAt) && shT > .06 || test) { shT = shL = 0; shadowDirty = false; shAt = at; const [r, x, z] = box, sc = sun.shadow.camera, st = r * 2 / sun.shadow.mapSize.x; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 10; sc.far = 9000; sc.updateProjectionMatrix(); sun.shadow.bias = -Math.min(3.6, .08 + st * 1.6) / 8990; sun.shadow.normalBias = Math.min(.6, .03 + st * .8); sun.target.position.set(x, 0, z); sun.position.copy(sun.target.position).addScaledVector(S.dir, 4200); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); ren.shadowMap.needsUpdate = true; } else if (d < 700 && !S.lite && shL > (d < 250 ? .03 : .06)) { shL = 0; ren.shadowMap.needsUpdate = true; }
+  if ((shadowDirty || at !== shAt) && shT > .06 || !live && d < 700 && shT > 2 || test) { shT = shL = 0; shadowDirty = false; shAt = at; const [r, x, z] = box, sc = sun.shadow.camera, st = r * 2 / sun.shadow.mapSize.x; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 10; sc.far = 9000; sc.updateProjectionMatrix(); sun.shadow.bias = -Math.min(3.6, .08 + st * 1.6) / 8990; sun.shadow.normalBias = Math.min(.6, .03 + st * .8); sun.target.position.set(x, 0, z); sun.position.copy(sun.target.position).addScaledVector(S.dir, 4200); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); ren.shadowMap.needsUpdate = true; } else if (live && shL > (d < 250 ? .03 : .06)) { shL = 0; ren.shadowMap.needsUpdate = true; }
   if (trees.update(cam, d)) shadowDirty = true; labels.update(cam, d, ctl.getPolarAngle(), S.mode, S.past);
   if (finish) { scene.fog = null; finish.render(scene, cam, { range: d, exposure: ren.toneMappingExposure * (walk ? 1 + uni.night.value * .9 : 1), look: S.mode === 'model' ? 1 : 0, night: uni.night.value }); } else ren.render(scene, cam);
 }
-function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); const less = pace.tick(dt, ren.getPixelRatio(), !!finish); if (less) { if (less.ratio) { ren.setPixelRatio(less.ratio); size(); } else { finish.dispose(); finish = null; scene.fog = haze; } S.lite = true; } } if (!test) requestAnimationFrame(loop); }
+function loop(t) { const dt = Math.min(.1, (t - last) / 1000 || .016); last = t; if (!test && !document.hidden) { frame(dt); const less = pace.tick(dt, ren.getPixelRatio(), !!finish); if (less) { if (less.ratio) { ren.setPixelRatio(less.ratio); size(); } else { finish.dispose(); finish = null; scene.fog = haze; } S.lite = !finish; } } if (!test) requestAnimationFrame(loop); }
 window.twin = { S, goTo, PLACES, setMode, setTime, setSeason, select, pick, frame, step: (n, dt = .1) => { for (let i = 0; i < n; i++) cars.step(dt); }, get cars() { return cars; }, get walkers() { return walkers; }, get net() { return net; }, get parcels() { return parcels; }, get B() { return B; }, change, hooks, get after() { return S.after; }, get base() { return base; } };
 const verse = { done: false, skip: false }, shown = () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? performance.now();
 function lift() { verse.done = true; const left = waitLeft(performance.now(), shown(), verse.skip, !!location.hash); left ? setTimeout(() => document.body.classList.add('ready'), left) : document.body.classList.add('ready'); }
@@ -229,4 +232,4 @@ const ready = boot().catch(e => { fail(e); return new Promise(() => {}); });
 function begin() { if (begun) return; begun = true; $('#bar').style.width = '100%'; requestAnimationFrame(t => { loop(t); lift(); }); }
 
 const redraw = () => { dirty = shadowDirty = true; }, setBase = s => { base = s; };
-export { load, begin, openWay, W, calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh, ground, trees, labels, blocks, R };
+export { trunk, load, begin, openWay, W, calm, MENU, PLACES, SRC, tag, HM, show, drafting, dress, city, uni, snowy, parcelAt, edgeAt, buildingAt, streets, S, hooks, ready, redraw, setBase, $, esc, num, small, row, sec, ramp, prof, parcels, net, B, T, cars, base, od, scene, cam, ctl, select, goTo, setMode, setTime, setSeason, change, inspect, paintRoads, useFlows, refresh, ground, trees, labels, blocks, R };

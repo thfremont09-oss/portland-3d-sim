@@ -5,7 +5,7 @@ import { Mesh3, rgb } from './city.js';
 import { lay, stripe } from './draw.js';
 import { Cars } from './cars.js';
 import { useGroup } from './rules.js';
-import { S, hooks, ready, T, scene, parcels, parcelAt, small, row, num, uni, snowy } from './main.js';
+import { S, hooks, ready, T, scene, parcels, parcelAt, small, row, num, uni, snowy, trunk } from './main.js';
 import { load, fleets, parkedGeo, parkedFar, parkedMat, NEAR, FAR, around, flock, gather, hash } from './parking.js';
 
 const data = await load('lots.json');
@@ -29,7 +29,7 @@ for (const [paint, x10, z10, wx, wz, deg, n, dep, head] of data.rows) {
     // sit on the slope: turn the car, then tilt it to the ground under its nose and tail
     const out = hash(i + 9000) < .2 ? Math.PI : 0, rise = Math.atan2(T.h(sx + D[0] * 2, sz + D[1] * 2) - T.h(sx - D[0] * 2, sz - D[1] * 2), 4) * (out ? -1 : 1);
     Q.setFromAxisAngle(AXIS, -a + out + (j - .5) * .05).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rise));
-    const s = { x: sx, z: sz, p: here, home, painted: !!paint, rank: hash(i + 77), m: M.compose(V.set(sx, y, sz), Q, ONE).toArray(), car: Cars.paint() }, key = `${Math.floor(sx / CELL)},${Math.floor(sz / CELL)}`;
+    const s = { x: sx, z: sz, p: here, home, painted: !!paint, rank: trunk(sx, sz, D[0], D[1]) ? 2 : hash(i + 77), m: M.compose(V.set(sx, y, sz), Q, ONE).toArray(), car: Cars.paint() }, key = `${Math.floor(sx / CELL)},${Math.floor(sz / CELL)}`;
     spaces.push(s); (cells.get(key) || cells.set(key, { x: (Math.floor(sx / CELL) + .5) * CELL, z: (Math.floor(sz / CELL) + .5) * CELL, all: [] }).get(key)).all.push(s);
   }
 }
