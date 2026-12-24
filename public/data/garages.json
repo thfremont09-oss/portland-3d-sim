@@ -1,0 +1,21 @@
+{"source":"Made by hand. Which buildings are garages: OpenStreetMap, checked against the 2022 aerial photo. levels counts the roof.",
+"garages":[
+{"b": 1501, "lot": "026  E010001", "name": "Lancaster Street parking", "roof": 1},
+{"b": 1795, "lot": "037  E006000", "name": "Gateway Garage", "spaces": 655, "by": "Parkopedia listing", "url": "https://en.parkopedia.com/parking/neighborhood/Downtown-Portland-ME/"},
+{"b": 1730, "lot": "033  M004001", "name": "Cumberland Avenue garage"},
+{"b": 4158, "lot": "027  B008001", "name": "Elm Street Garage", "spaces": 398, "by": "Visit Portland parking guide", "url": "https://www.visitportland.com/blog/2022/01/10/greater-portland-parking-guide/"},
+{"b": 4382, "lot": "053  D007001", "name": "Maine Medical Center visitor garage"},
+{"b": 4180, "lot": "020  F001001", "name": "Ocean Gateway Garage", "levels": 7, "spaces": 719, "by": "OpenStreetMap", "url": "https://www.openstreetmap.org/way/340970454"},
+{"b": 1968, "lot": "027  F029001", "name": "Free Street garage"},
+{"b": 1864, "lot": "444  A00500B", "name": "Casco Bay Garage"},
+{"b": 1751, "lot": "032  H004001", "name": "Temple Street Garage", "spaces": 620, "by": "Parkopedia listing", "url": "https://en.parkopedia.com/parking/neighborhood/Downtown-Portland-ME/"},
+{"b": 2304, "lot": "039  F001001", "name": "Spring Street deck"},
+{"b": 2287, "lot": "053  I001000", "name": "887 Congress Street garage", "deck": 1, "rest": [2]},
+{"b": 1270, "lot": "039  C002001", "name": "Spring Street Garage", "spaces": 565, "by": "Visit Portland parking guide", "url": "https://www.visitportland.com/blog/2022/01/10/greater-portland-parking-guide/"},
+{"b": 1871, "lot": "037  F002001", "name": "Monument Square Garage", "cut": [13, 24]},
+{"b": 2032, "lot": "032  I041001", "name": "Fore Street Garage", "solar": 0.38},
+{"b": 1050, "lot": "002  A0070AG", "name": "Eastern Promenade parking deck", "deck": 0, "rest": [1]},
+{"b": 4459, "lot": "060  A001001", "name": "VA clinic garage", "levels": 4, "height": 9.1, "solar": 1},
+{"b": 4365, "lot": "064  A005001", "name": "MaineHealth staff garage", "levels": 8, "spaces": 2400, "by": "Portland Planning Board approval, 2018", "url": "https://parcelsfolder.portlandmaine.gov/Files/053/053%20%20D007/Planning/2018%20Employee%20Garage_190%20St.%20John%20St/4.%20Planning%20Board/St.%20John%20St.%20-%20222%20(PB)%20Approval%20Letter%209-11-18.pdf"},
+{"b": 4372, "lot": "037  D004001", "name": "Arts District Garage"}
+]}

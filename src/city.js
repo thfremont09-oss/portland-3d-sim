@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BUILT, rgb, look, floorHeight, code, KIND } from './looks.js';
 import { dress, porches } from './detail.js';
 import { winterStreet } from './townhomes.js';
+import { garage, roofLot, deckHeight } from './garages.js';
 
 export const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const dm = v => v / 10;
@@ -98,8 +99,8 @@ const DRAWN = { '045  D001051': winterStreet };
 // `roofs` holds shapes measured by the 2020 laser scan (scripts/roofs.py). Buildings without one keep an estimated height and shape.
 // `net` says which walls face a street, for front doors and shop windows. `plain` leaves out trim, for phones.
 // `heights` (scripts/heights.py) has a better height for each building the scan missed: [decimetres, floors, how, note].
-export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] }, plain = false, heights = {}) {
-  const m = new Mesh3(), B = [], faces = streetFinder(net);
+export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] }, plain = false, heights = {}, decks = []) {
+  const m = new Mesh3(), B = [], faces = streetFinder(net), garages = new Map(decks.map(g => [g.b, g]));
   const cells = new Map(), outlines = city.buildings.map((b, i) => heights[i] === 0 ? null : pts(b[0][0])), cell = (x, z) => Math.floor(x / 25) * 10000 + Math.floor(z / 25);
   outlines.forEach((R, i) => { if (!R) return; const xs = R.map(p => p[0]), zs = R.map(p => p[1]); for (let x = Math.floor(Math.min(...xs) / 25); x <= Math.max(...xs) / 25; x++) for (let z = Math.floor(Math.min(...zs) / 25); z <= Math.max(...zs) / 25; z++) (cells.get(x * 10000 + z) || cells.set(x * 10000 + z, []).get(x * 10000 + z)).push(i); });
   city.buildings.forEach((b, bi) => {
@@ -121,9 +122,14 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
       }
     };
     const NO = FLUE, TILE = tilted ? ROOF.slope : ROOF.flat; let top = mid + h;
-    const mark = p && LANDMARKS[p[13]], drawn = p && DRAWN[p[1]];
+    const mark = p && LANDMARKS[p[13]], drawn = p && DRAWN[p[1]], deck = garages.get(bi); let park = null;
     if (mark) { const c = outer.reduce((s, q) => [s[0] + q[0] / outer.length, s[1] + q[1] / outer.length], [0, 0]); top = turned(m, c, mid, y0, mark, Math.atan2(outer[0][1] - c[1], outer[0][0] - c[0])); }
     else if (drawn && !scan) top = drawn(m, outer, T, plain);
+    else if (deck && !deck.roof) {
+      const own = deck.deck === undefined ? scan?.[5] : [[null, scan[5][deck.deck][1]]], ringOf = q => { const o = []; for (let i = 0; i < q.length; i += 4) o.push([scan[3] / 10 + q[i] / 100, scan[4] / 10 + q[i + 1] / 100]); return o; }, [c0, c1] = deck.cut || [];
+      park = garage(m, deck.deck !== undefined ? ringOf(own[0][1][0]) : deck.cut ? outer.filter((_, i) => i <= c0 || i >= c1) : outer, { ...deck, mid, y0, h: deck.height || deckHeight(own), tone: r1, front, plain }); top = park.top;
+      const rest = deck.rest ? deck.rest.map(i => [null, scan[5][i][1]]) : deck.cut ? [[null, [outer.slice(c0, c1 + 1).flatMap(q => [(q[0] - scan[3] / 10) * 100, (q[1] - scan[4] / 10) * 100, h * 100, 1])]]] : null; if (rest) top = Math.max(top, measured(m, [0, 0, 0, scan[3], scan[4], rest], y0, mid, col, roofCol, k.slope, face));
+    }
     else if (scan) top = measured(m, scan, y0, mid, col, roofCol, k.slope, face);
     else if (gab) {
       const R = pts(gab), hw = Math.hypot(R[2][0] - R[1][0], R[2][1] - R[1][1]) / 2, rise = Math.min(3.4, hw * .85), eave = top - rise * .75; walls(R, eave); top = eave + rise;
@@ -141,9 +147,10 @@ export function makeBuildings(city, parcels, T, roofs = {}, net = { edges: [] },
     }
     if (scan && !mark) { const t = scan[6]; if (t) { const [x, z, w, shaft, tip] = t.map(dm), from = top - 4; box(m, x, from, z, w * 2, shaft - from, w * 2, col, NO, t[5] * Math.PI / 180); if (tip > shaft + 1) cone(m, x, shaft, z, w * 1.05, tip - shaft, roofCol, NO); } }
     else if (tower) { const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0]), t = dm(tower); if (p[13].startsWith('Cath')) { box(m, c[0], top, c[1], 8, t * .42, 8, col, NO); cone(m, c[0], top + t * .42, c[1], 5.6, mid + t - top - t * .42, roofCol, NO); } else { box(m, c[0], top, c[1], 10, (mid + t - top) * .62, 10, rgb('#d6d0c2'), NO); cone(m, c[0], top + (mid + t - top) * .62, c[1], 5, (mid + t - top) * .38, rgb('#6f9a8d'), NO); } top = mid + t; }
-    if (scan && !mark && !plain) { face.porch = porches(m, face, mid, Math.min(eave, front?.high ?? 0), front ? faces(front.x, front.z, front.nx, front.nz) : 0); extras(m, face, scan, mid, h, tilted, house); }
+    if (deck?.roof) park = roofLot(outer, top);
+    if (scan && !mark && !plain && (!deck || deck.roof)) { face.porch = porches(m, face, mid, Math.min(eave, front?.high ?? 0), front ? faces(front.x, front.z, front.nx, front.nz) : 0); extras(m, face, scan, mid, h, tilted, house); }
     const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    B.push({ i: B.length, n: bi, front, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+    B.push({ garage: deck && { ...deck, ...park }, i: B.length, n: bi, front, p: pi, ring: outer, top, base: mid, h: mark ? mark.height : tower && !scan ? dm(tower) : h, method: mark ? 5 : method, floors: park?.n ? park.n + 1 : counted && !known || known?.[1] ? floors : k.kind === KIND.church || k.kind === KIND.works || k.kind === KIND.plain ? 0 : Math.max(1, Math.round(eave / fh)), counted: park?.n ? deck.levels ? 'p' : 'o' : known?.[2] === 9 ? 'o' : known?.[1] || counted && b[5] === 0 ? 'p' : counted && !known ? 'c' : 'o', note: known?.[3] ?? -1, fact: k.fact, start, end: m.count, tris: [tri0, m.i.length], box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
   });
   const geo = m.build(true); return { geo, list: B, base: geo.attributes.color.array.slice() };
 }

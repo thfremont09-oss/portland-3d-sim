@@ -5,7 +5,7 @@ import { Mesh3, rgb } from './city.js';
 import { lay, stripe } from './draw.js';
 import { Cars } from './cars.js';
 import { useGroup } from './rules.js';
-import { S, hooks, ready, T, scene, parcels, parcelAt, small, row, num, uni, snowy, trunk } from './main.js';
+import { S, hooks, ready, T, B, scene, parcels, parcelAt, small, row, num, esc, uni, snowy, trunk } from './main.js';
 import { load, fleets, parkedGeo, parkedFar, parkedMat, NEAR, FAR, around, flock, gather, hash } from './parking.js';
 
 const data = await load('lots.json');
@@ -33,10 +33,17 @@ for (const [paint, x10, z10, wx, wz, deg, n, dep, head] of data.rows) {
     spaces.push(s); (cells.get(key) || cells.set(key, { x: (Math.floor(sx / CELL) + .5) * CELL, z: (Math.floor(sz / CELL) + .5) * CELL, all: [] }).get(key)).all.push(s);
   }
 }
+for (const { garage: g } of B.list) if (g) {
+  for (const [ax, az, bx, bz, y] of g.lines) { const L = Math.hypot(bx - ax, bz - az), nx = (bz - az) / L * .06, nz = (ax - bx) / L * .06, i = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]].map(q => lines.v(q[0], y + .03, q[1], 0, 1, 0, WHITE)); lines.tri(i[0], i[2], i[1]); lines.tri(i[0], i[3], i[2]); }
+  for (const [x, y, z, turn, roof] of g.stalls) {
+    if (small && !roof) continue; const car = Cars.paint(); car.body = roof ? car.body % 2 : 1; const j = hash(x * 7.3 + z * 3.1 + y), key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}${roof ? ',roof' : ',in'}`; Q.setFromAxisAngle(AXIS, turn + (j < .25 ? Math.PI : 0) + (j - .5) * .04);
+    (cells.get(key) || cells.set(key, { x: (Math.floor(x / CELL) + .5) * CELL, z: (Math.floor(z / CELL) + .5) * CELL, inner: !roof, near: small ? NEAR : roof ? 210 : 140, all: [] }).get(key)).all.push({ x, z, home: false, rank: roof ? .25 + hash(j * 991) * .85 : hash(j * 991), m: M.compose(V.set(x, y, z), Q, ONE).toArray(), car });
+  }
+}
 const mesh = (b, mat) => { const m = new THREE.Mesh(b.build(), mat); m.receiveShadow = true; group.add(m); return m; };
 const tar = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), pale = new THREE.MeshStandardMaterial({ color: '#b2b8b8', roughness: .95 }); snowy(tar, .6, .2, 'lot');
 const surface = mesh(ground, tar), marks = mesh(lines, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small; m.setColorAt(0, new THREE.Color()); if (all.length) { m.boundingSphere = around(all.map(s => s.m.slice(12, 15))); m.frustumCulled = true; group.add(m); } return m; }).filter(m => m.all.length);
+for (const c of cells.values()) c.meshes = parkedGeo.map((g, b) => { const all = c.all.filter(s => s.car.body === b), m = new THREE.InstancedMesh(g, parkedMat, all.length); m.all = all; m.body = b; m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = !small && !c.inner; m.setColorAt(0, new THREE.Color()); if (all.length) { m.boundingSphere = around(all.map(s => s.m.slice(12, 15))); m.frustumCulled = true; group.add(m); } return m; }).filter(m => m.all.length);
 for (const c of cells.values()) group.add(c.one = flock(c.all.length, around(c.all.map(s => s.m.slice(12, 15)))));
 scene.add(group); for (const c of cells.values()) fleets.push(c.meshes); hooks.flats = () => [surface.geometry, marks.geometry];   // the stadium levels these where it stands
 
@@ -53,10 +60,11 @@ export function lotsFrame(dist, cam) {
   const key = `${Math.round(S.hour * 8)},${S.weekend}`; if (key !== was) { was = key; fillLots(); }
   if (now !== S.mode) { now = S.mode; surface.material = S.mode === 'model' ? tar : pale; }
   const show = /model|traffic|parking/.test(S.mode); surface.visible = show; marks.visible = show && dist < 1500; const near = show && dist < 3600, far = small ? 900 : 2600;
-  for (const c of cells.values()) { const away = Math.hypot(c.x - cam.x, cam.y - T.h(c.x, c.z), c.z - cam.z), on = near && away < far + dist * .4 + 400, g = away < NEAR ? parkedGeo : parkedFar; for (const m of c.meshes) { m.visible = on && away <= FAR && m.count > 0; m.geometry = g[m.body]; } c.one.visible = on && away > FAR && c.one.count > 0; }
+  for (const c of cells.values()) { const away = Math.hypot(c.x - cam.x, cam.y - T.h(c.x, c.z), c.z - cam.z), on = near && away < (c.inner ? 480 : far + dist * .4 + 400), g = away < (c.near || NEAR) ? parkedGeo : parkedFar; for (const m of c.meshes) { m.visible = on && away <= FAR && m.count > 0; m.geometry = g[m.body]; } c.one.visible = on && away > FAR && c.one.count > 0; }
   tar.emissive.set('#e2c4a0'); tar.emissiveIntensity = uni.night.value * .03;
 }
 export function lotParking(p) {                  // a line for the lot card
-  const L = spaces.filter(s => s.p === p); if (!L.length) return '';
-  const seen = L.some(s => s.painted); return row('Parking spaces off the street', `About ${num(L.length)}`, 'o', seen ? 'Counted from lines in the 2022 aerial photo' : 'A guess from the size of the lot. No painted lines show in the photo');
+  const g = B.list.filter(b => b.p === p && b.garage).map(({ garage: g }) => row('Parking garage', esc(g.name), '', g.spaces ? '' : 'We found no published count of its spaces') + (g.spaces ? row('Garage spaces', `About ${num(g.spaces)}`, 'p', `Source: <a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.by)}</a>`) : '')).join('');
+  const L = spaces.filter(s => s.p === p); if (!L.length) return g;
+  const seen = L.some(s => s.painted); return g + row('Parking spaces off the street', `About ${num(L.length)}`, 'o', seen ? 'Counted from lines in the 2022 aerial photo' : 'A guess from the size of the lot. No painted lines show in the photo');
 }
