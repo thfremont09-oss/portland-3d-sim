@@ -23,7 +23,7 @@ test('ids are unique, and every control that opens something names a real target
 test('the opening menu offers the three ways in', () => {
   const menu = html.slice(html.indexOf('id="menu"'), html.indexOf('</section>', html.indexOf('id="menu"')));
   assert.deepEqual([...menu.matchAll(/data-start="(\w+)"/g)].map(m => m[1]), ['city', 'plan', 'tour']);
-  assert.deepEqual([...menu.matchAll(/data-about="(\w+)"/g)].map(m => m[1]), ['about', 'credits']); assert.match(html, /<dialog id="about" class="page"/); assert.match(html, /<dialog id="credits" class="page"/);
+  assert.deepEqual([...menu.matchAll(/data-about="(\w+)"/g)].map(m => m[1]), ['about']); assert.match(html, /<dialog id="about" class="page"/);
 });
 
 test('shared links carry a preview picture of the stated size', () => {
@@ -45,7 +45,4 @@ test('map credit is visible without opening the source list', () => {
   assert.ok(at > 0 && at < about.indexOf('<details'));
 });
 
-test('the credits name both makers, with working links', () => {
-  const at = html.indexOf('id="credits"'), c = html.slice(at, html.indexOf('</dialog>', at)); assert.ok(at > 0); assert.equal(html.split('Tobey Fremont and Omari Brent').length, 2);
-  for (const s of ['Tobey Fremont and Omari Brent', 'Claude Opus 5.6', 'https://www.linkedin.com/in/omari-brent"', 'https://www.linkedin.com/in/lila-f-6b7055451/"', 'mailto:ohutchb@gmail.com"', 'mailto:thfremont09@gmail.com"']) assert.ok(c.includes(s), s);
-});
+test('the page names no one and links to no personal account', () => { assert.doesNotMatch(html, /linkedin|mailto:|@gmail|credits/i); });
