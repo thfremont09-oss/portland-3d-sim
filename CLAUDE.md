@@ -150,4 +150,4 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 
 ## The owner
 
-Lila is not a professional developer. Explain things in plain English, skip the jargon, and be honest about what is real and what is estimated.
+The owner is not a professional developer. Explain things in plain English, skip the jargon, and be honest about what is real and what is estimated.
