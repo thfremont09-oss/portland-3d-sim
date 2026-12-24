@@ -26,10 +26,11 @@ vec3 inside3(vec2 o,vec3 r,vec3 box,vec2 id,float kindOf){       // look through
 
 const PAINT = `
 gE=vec3(0.); gW=0.; gM=0.; gB=vec2(0.); float real=1.-uP;
-if(vL.z<0.){                                              // roofs and trim
-  if(vK>1.5){ float g=n2(vWP.xz*.35)*.6+n2(vWP.xz*1.7)*.4; diffuseColor.rgb*=mix(1.,.84+.3*g,real); }
+if(vL.z<0.){                                              // roofs and trim, and the lit insides of parking garages
+  if(vK>2.5) { vec2 g=(fract(vWP.xz/7.)-.5)*7.; float lamp=exp(-dot(g,g)*.16),bulb=step(vUp,-.5)*smoothstep(.75,.5,max(abs(g.x)*.45,abs(g.y))); gE=diffuseColor.rgb*vec3(1.,.8,.52)*uN*real*(.6+2.2*lamp+bulb*9.); }
+  else if(vK>1.5){ float g=n2(vWP.xz*.35)*.6+n2(vWP.xz*1.7)*.4; diffuseColor.rgb*=mix(1.,.84+.3*g,real); }
   else if(vK>.5){ float px=fwidth(vWP.y)/.17; float r=vWP.y/.17; vec2 q=vec2(floor((vWP.x+vWP.z)*2.6+floor(r)*.5),floor(r)); float near=1.-smoothstep(.2,.6,px); diffuseColor.rgb*=mix(1.,(.9+.2*n2(vWP.xz*.6))*mix(1.,(.9+.2*h2(q))*(1.-.22*step(fract(r),.2)),near),real); }
-  if(vUp>.35) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.91,.94),uS*.92);
+  if(vUp>.35&&vK<2.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.91,.94),uS*.92);
 } else {
   float K=floor(vK),seed=fract(vK)/.9,side=floor(K/320.); K-=side*320.; float era=floor(K/64.); K-=era*64.; float mat=floor(K/8.),kind=K-mat*8.;
   float x=vL.x,y=vL.y,L=vL.z,fh=vC.x,top=vC.y; float ax=max(fwidth(x),1e-3),ay=max(fwidth(y),1e-3),a=max(ax,ay);

@@ -37,6 +37,7 @@ The code lives in the GitHub repo `thfremont09-oss/portland-3d-sim`, which is pu
 - `public/data/bridges.json`: deck heights along streets that run on a bridge, made by `scripts/bridges.py` from the 2020 laser scan (deck points are class 17). The terrain is bare earth, with bridges taken out, so without it every bridge dips to the road below. It decides which road is on top by checking that the ground just past the deck is at deck height. `lift` raises the real pavement on decks (so far Deering Ave over I-295, Fore River Pkwy over the railway, Cassidy Point Dr). Rerun it after `streets.py`.
 - `public/data/roofs.json`: measured heights and roof shapes, made by `scripts/roofs.py` from the 2020 USGS laser scan. It goes with `city.json` by building order, so rerun it after `export.py`.
 - `public/data/heights.json`: heights for the 157 outlines `roofs.py` couldn't measure, mostly newer than the 2020 scan. Made by `scripts/heights.py` from, in this order: `scripts/known_buildings.json` (city approvals, permits and other published floor counts and heights, kept by hand, each with a source), roof points in the scan, the assessor's floors, and the middle height of similar measured buildings. A `0` means the building is gone (21 old outlines with only ground inside them in the scan) and the page doesn't draw it. When you learn a real floor count for a new building, add it to `known_buildings.json` and rerun. Good sources: the city's "Major Site Plan Approvals from 2020 to 2025" and "Units Constructed" map layers (links are in that file). `roofs.py` reads the file too: `skip` marks spots where the scan saw something else.
+- `src/garages.js` and `public/data/garages.json`: 18 parking garages with open decks, listed by hand. `b` is the building's place in `city.json`, checked against `lot` by a test. `levels` counts the roof and is only given when published, like `spaces`. The parked cars are drawn by `src/lots.js` and are not counted as spaces.
 - `src/townhomes.js`: the nine Winter Street Townhomes (39 to 55 Winter St), drawn from the architect's published floor plans. `DRAWN` in `src/city.js` lists buildings drawn this way, by city lot number.
 - `LANDMARKS` in `src/city.js`: buildings shaped by hand from scan measurements. So far the Portland Observatory.
 - `public/data/rules.json`: height limits and uses by zone, plus limits by city lot number, read off the Height Map (page 137 of the land use code, revised August 24, 2026). Kept by hand.
@@ -145,7 +146,7 @@ Downloads go in `raw/`, which is not committed. `fetch.py` needs network access 
 ## Next up
 
 1. "What can I build here": height limits and allowed uses are in. Still to do: setbacks, lot coverage and a check of a proposed building against them (spec section 5). The spec is cut off partway through that section, so ask the owner for the rest.
-2. Buses (Greater Portland METRO), walking, bikes, parking garages and lots.
+2. Buses (Greater Portland METRO), walking, bikes and lots. Garages are drawn, but moving cars don't use them yet.
 
 ## The owner
 
