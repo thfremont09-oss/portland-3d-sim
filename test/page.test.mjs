@@ -23,7 +23,7 @@ test('ids are unique, and every control that opens something names a real target
 test('the opening menu offers the three ways in', () => {
   const menu = html.slice(html.indexOf('id="menu"'), html.indexOf('</section>', html.indexOf('id="menu"')));
   assert.deepEqual([...menu.matchAll(/data-start="(\w+)"/g)].map(m => m[1]), ['city', 'plan', 'tour']);
-  assert.match(menu, /data-about/);
+  assert.match(menu, /data-about>/); const [, id] = menu.match(/data-about="(\w+)">Credits</); assert.ok(has(id));
 });
 
 test('shared links carry a preview picture of the stated size', () => {
