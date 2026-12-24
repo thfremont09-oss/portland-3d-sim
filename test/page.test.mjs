@@ -44,3 +44,8 @@ test('map credit is visible without opening the source list', () => {
   const about = html.slice(html.indexOf('id="about"')), at = about.indexOf('OpenStreetMap contributors');
   assert.ok(at > 0 && at < about.indexOf('<details'));
 });
+
+test('the credits name both makers, with working links', () => {
+  const at = html.indexOf('id="credits"'), c = html.slice(at, html.indexOf('</section>', at)); assert.ok(at > 0);
+  for (const s of ['Tobey Fremont and Omari Brent', 'Claude Opus 5.6', 'https://www.linkedin.com/in/omari-brent"', 'https://www.linkedin.com/in/lila-f-6b7055451/"', 'mailto:ohutchb@gmail.com"', 'mailto:thfremont09@gmail.com"']) assert.ok(c.includes(s), s);
+});
