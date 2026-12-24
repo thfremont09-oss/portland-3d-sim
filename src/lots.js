@@ -36,8 +36,8 @@ for (const [paint, x10, z10, wx, wz, deg, n, dep, head] of data.rows) {
 for (const { garage: g } of B.list) if (g) {
   for (const [ax, az, bx, bz, y] of g.lines) { const L = Math.hypot(bx - ax, bz - az), nx = (bz - az) / L * .06, nz = (ax - bx) / L * .06, i = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]].map(q => lines.v(q[0], y + .03, q[1], 0, 1, 0, WHITE)); lines.tri(i[0], i[2], i[1]); lines.tri(i[0], i[3], i[2]); }
   for (const [x, y, z, turn, roof] of g.stalls) {
-    if (small && !roof) continue; const j = hash(x * 7.3 + z * 3.1 + y), key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}${roof ? ',roof' : ',in'}`; Q.setFromAxisAngle(AXIS, turn + (j < .25 ? Math.PI : 0) + (j - .5) * .04);
-    (cells.get(key) || cells.set(key, { x: (Math.floor(x / CELL) + .5) * CELL, z: (Math.floor(z / CELL) + .5) * CELL, inner: !roof, near: small ? NEAR : roof ? 210 : 140, all: [] }).get(key)).all.push({ x, z, home: false, rank: roof ? .25 + hash(j * 991) * .85 : hash(j * 991), m: M.compose(V.set(x, y, z), Q, ONE).toArray(), car: Cars.paint() });
+    if (small && !roof) continue; const car = Cars.paint(); car.body = roof ? car.body % 2 : 1; const j = hash(x * 7.3 + z * 3.1 + y), key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}${roof ? ',roof' : ',in'}`; Q.setFromAxisAngle(AXIS, turn + (j < .25 ? Math.PI : 0) + (j - .5) * .04);
+    (cells.get(key) || cells.set(key, { x: (Math.floor(x / CELL) + .5) * CELL, z: (Math.floor(z / CELL) + .5) * CELL, inner: !roof, near: small ? NEAR : roof ? 210 : 140, all: [] }).get(key)).all.push({ x, z, home: false, rank: roof ? .25 + hash(j * 991) * .85 : hash(j * 991), m: M.compose(V.set(x, y, z), Q, ONE).toArray(), car });
   }
 }
 const mesh = (b, mat) => { const m = new THREE.Mesh(b.build(), mat); m.receiveShadow = true; group.add(m); return m; };
