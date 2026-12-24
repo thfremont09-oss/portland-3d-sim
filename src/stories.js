@@ -47,7 +47,7 @@ const weekend = w => { if (S.weekend !== w) { const el = $('#wk'); el.value = w 
 const address = () => `#t=${on.id}~${at + 1}`;
 
 export function menu() {
-  box.hidden = false; box.innerHTML = `<header><h2>Take a tour</h2><button class="x" aria-label="Close">${X}</button></header><div class="pre">${STORIES.map(s => `<button data-story="${s.id}"><strong>${esc(s.name)}</strong><span>${esc(s.about)}</span></button>`).join('')}</div><button class="link" data-about>About the data</button>`;
+  box.hidden = false; box.innerHTML = `<header><h2>Take a tour</h2><button class="x" aria-label="Close">${X}</button></header><div class="pre">${STORIES.map(s => `<button data-story="${s.id}"><strong>${esc(s.name)}</strong><span>${esc(s.about)}</span></button>`).join('')}</div><button class="link" data-about="about">About the data</button>`;
   box.querySelector('.x').onclick = () => hooks.close(); box.querySelectorAll('[data-story]').forEach(b => { b.onclick = () => start(b.dataset.story, 0); }); box.querySelector('[data-story]').focus({ preventScroll: true });
 }
 export function start(id, step = 0) {
